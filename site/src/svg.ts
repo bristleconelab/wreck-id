@@ -75,5 +75,5 @@ export function hover(el: Element, html: () => string) {
   el.addEventListener('pointerleave', () => { tip().hidden = true; });
 }
 
-export const pct = (v: number | null | undefined, d = 0) => (v == null ? '–' : `${(v * 100).toFixed(d)} %`);
+export const pct = (v: number | null | undefined, d = 0) => (v == null ? '–' : `${(Math.floor(v * 100 * 10 ** d + 0.5) / 10 ** d).toFixed(d)} %`);
 export const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

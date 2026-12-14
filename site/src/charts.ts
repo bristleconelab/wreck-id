@@ -90,7 +90,7 @@ export function calibration(host: HTMLElement, series: { name: string; cls: stri
 // ---------- stage 2: expert rank (grouped bars top1/top3/top10)
 export function ranks(host: HTMLElement, data: Record<string, number[]>, n: number) {
   const f = frame(host, 560, 320, { t: 28, r: 16, b: 44, l: 52 }, 'Rank of the expert-identified wreck under three scoring options');
-  const groups = [1, 3, 10], names: [string, string, string][] = [['pos', 'position only', '--series-3'], ['pos+up', '+ size from tonnage (before)', '--series-2'], ['pos+clean', '+ expert-calibrated size (this work)', '--series-1']];
+  const groups = [1, 3, 10], names: [string, string, string][] = [['pos', 'position only', '--series-3'], ['pos+up', '+ tonnage size (before)', '--series-2'], ['pos+clean', '+ calibrated size (this work)', '--series-1']];
   const x = linear(0, groups.length, 0, f.w), y = linear(0, n, f.h, 0);
   axes(f, x, y, '', `losses (of ${n})`, () => '', (v) => `${v}`, [], y.ticks(5));
   const gw = x(1) - x(0), bw = (gw - 40) / names.length;
@@ -105,8 +105,9 @@ export function ranks(host: HTMLElement, data: Record<string, number[]>, n: numb
     });
   });
   names.forEach(([, label, cls], i) => {
-    f.g.append(s('rect', { x: i * 175, y: -24, width: 10, height: 10, rx: 2, fill: `var(${cls})` }));
-    f.g.append(s('text', { x: i * 175 + 15, y: -15 }, label));
+    const lx = [0, 110, 270][i];
+    f.g.append(s('rect', { x: lx, y: -24, width: 10, height: 10, rx: 2, fill: `var(${cls})` }));
+    f.g.append(s('text', { x: lx + 15, y: -15 }, label));
   });
 }
 

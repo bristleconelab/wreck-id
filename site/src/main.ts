@@ -34,27 +34,35 @@ async function main() {
   bind('s1.comparable_ci', `(95 % interval ${pct(comp.ci[0])}–${pct(comp.ci[1])}, n = ${comp.n.toLocaleString('en')})`);
   bind('s1.se_pct', pct(s1.se)); bind('s1.sp_pct', pct(s1.sp)); bind('s1.n_gsi', `${s1.n_gsi_negatives}`);
   const t1 = s2.splitB_top1;
-  bind('s2.top1_gain', `+${Math.round(((t1.clean_q1 - t1.upstream_q1) / t1.upstream_q1) * 100)} %`);
+  bind('s2.top1_gain', `+${Math.round(((t1.clean_q31 - t1.upstream_q31) / t1.upstream_q31) * 100)} %`);
   bind('s2.n', `${s2.n_splitB}`); bind('s2.expert_n', `${s2.expert_n}`);
-  const tv = s3.validation.test;
-  bind('s3.test_pct', pct(tv.within20 / tv.n));
+  const tv = s3.validation.test, ph = s3.phantom.unnamed_no_sonar;
+  bind('s3.phantom_pct', pct(ph.share));
+  bind('s3.phantom_ci', `(95 % interval ${pct(ph.ci95[0])}–${pct(ph.ci95[1])}, n = ${ph.n}, Irish waters)`);
+  bind('s3.test_legs_n', `${tv.n}`); bind('s3.test_detect', pct(tv.detected / tv.n)); bind('s3.test_w20', pct(tv.within20 / tv.detected));
 
   histogram($('hist'), rat.expert.confirmed, rat.expert.rejected, rat.rule.long, rat.rule.short);
   forest($('forest'), s1.strata);
   const v = cal.variants;
-  const ser = [{ name: 'size from tonnage (before)', cls: '--series-2', bins: v.upstream_q1.calibration as Calib[] },
-    { name: 'expert-calibrated size (this work)', cls: '--series-1', bins: v.clean_q1.calibration as Calib[] }];
-  calibration($('calib'), ser);
+  const drawCal = () => {
+    const q = ($('calib-q') as HTMLSelectElement).value;
+    calibration($('calib'), [{ name: 'size from tonnage (before)', cls: '--series-2', bins: v[`upstream_${q}`].calibration as Calib[] },
+      { name: 'expert-calibrated size (this work)', cls: '--series-1', bins: v[`clean_${q}`].calibration as Calib[] }]);
+  };
+  $('calib-q').addEventListener('change', drawCal);
+  drawCal();
   ranks($('ranks'), er.ranks, er.n);
   scatter($('scatter'), val.rows as VRow[]);
   phantom($('phantom'), s3.phantom);
 
   const q31 = $('q31');
   if (v.clean_q31 && v.upstream_q31) {
-    const above = (c: Calib[], t: number) => c.filter((b) => b.lo >= t).reduce((a, b) => a + b.n, 0);
-    q31.innerHTML = `<b>Honest setting.</b> Most WWI losses are probably not among the charted wrecks at all. Allowing for that (presence ${Math.round(v.clean_q31.q * 100)} %), `
-      + `pairs reaching a predicted probability of 0.3 or more: <b>${above(v.upstream_q31.calibration, 0.3)}</b> before, <b>${above(v.clean_q31.calibration, 0.3)}</b> with expert-calibrated size. `
-      + `Calibrated probabilities, not names, are the output; candidates are not listed here.`;
+    const band = (c: Calib[], lo: number) => c.find((b) => b.lo === lo) ?? { n: 0, correct: 0, lo, hi: 0 };
+    const b3 = band(v.clean_q31.calibration, 0.3);
+    q31.innerHTML = `<b>What this does and does not buy.</b> Most WWI losses are probably not among the charted wrecks at all (the realistic setting assumes ${Math.round(v.clean_q31.q * 100)} % are). `
+      + `There, the size term ranks the right wreck first more often (<b>${v.upstream_q31.top1} → ${v.clean_q31.top1}</b> over ${v.clean_q31.n} held-out losses × 10 draws), `
+      + `but it is <b>over-confident</b>: of pairs it puts at 0.3–0.5, only ${pct(b3.n ? b3.correct / b3.n : null)} were right. After calibration, unfound losses with a candidate at 0.3 or more: `
+      + `<b>${v.upstream_q31.listed} → ${v.clean_q31.listed}</b>. Those pairs are not listed here; they need an archaeologist and a dive, not a web page.`;
   } else {
     q31.innerHTML = '<b>Note.</b> The calibration under a realistic share of findable losses is still running and will appear here.';
   }

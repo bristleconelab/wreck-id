@@ -30,8 +30,8 @@
   <p class="lede">Around Britain and Ireland, more than <b data-k="s1.n_named_region">…</b> charted shipwrecks carry a name. We test those names with three independent kinds of open evidence — the size of the wreck on the seabed, the position the crew reported in 1914–18, and fresh multibeam sonar — and we check every method against wrecks that experts have already identified.</p>
   <div class="tiles">
     <div class="tile"><span class="big" data-k="s1.comparable_pct">…</span><span class="cap">of named wrecks in deep, intact condition are probably <b>not</b> the ship on the chart <span class="ci" data-k="s1.comparable_ci"></span></span></div>
-    <div class="tile"><span class="big" data-k="s2.top1_gain">…</span><span class="cap">more WWI losses matched to the right wreck when the wreck's size is used properly (held-out test, <span data-k="s2.n">…</span> losses)</span></div>
-    <div class="tile"><span class="big" data-k="s3.test_pct">…</span><span class="cap">of wreck lengths measured automatically from open sonar fall within 20&nbsp;% of the surveyors' value (held-out test)</span></div>
+    <div class="tile"><span class="big" data-k="s2.top1_gain">…</span><span class="cap">more WWI losses ranked to the right wreck when the wreck's size is used properly (held-out, <span data-k="s2.n">…</span> losses, realistic setting); a modest gain, and the probabilities need care</span></div>
+    <div class="tile"><span class="big" data-k="s3.phantom_pct">…</span><span class="cap">of charted, unnamed wreck points that never got a sonar length show any object on modern multibeam <span class="ci" data-k="s3.phantom_ci"></span></span></div>
   </div>
   <p class="note">Status: research results, not yet peer reviewed. No wreck position is published here beyond ~20&nbsp;km hexagons. Many of these sites are war graves.</p>
 </section>
@@ -79,9 +79,10 @@
   <p class="lede">We start from the best open matching model (the <a href="https://doi.org/10.5281/zenodo.25127803">wwi-loss-bearings</a> study, 2026: WWI loss reports from <i>British Vessels Lost at Sea</i>, compass-corrected, against UKHO wrecks) and change one thing: how a wreck's size counts as evidence. Instead of a rough size-from-tonnage guess, we use the ship's registered length and a size-error model learned from expert-confirmed wrecks.</p>
   <div class="two">
     <figure class="card">
-      <h3>Are the probabilities honest?</h3>
+      <div class="viewer-head"><h3>Are the probabilities honest?</h3>
+        <select id="calib-q" aria-label="Assumption about findable losses"><option value="q1">if every loss has a charted wreck</option><option value="q31" selected>realistic: ~31 % of losses findable</option></select></div>
       <div id="calib" class="chart"></div>
-      <figcaption>Calibration on held-out losses with a known wreck: for each band of predicted probability, the share of pairs that were right. A well-calibrated model sits on the diagonal. Bars below show how many pairs fall in each band.</figcaption>
+      <figcaption>Calibration on held-out losses with a known wreck: for each band of predicted probability, the share of pairs that were right. A well-calibrated model sits on the diagonal; points below it mean over-confidence. Bars show how many pairs fall in each band.</figcaption>
     </figure>
     <figure class="card">
       <h3>Expert check: where does the true wreck rank?</h3>
@@ -94,7 +95,7 @@
 
 <section id="measure">
   <h2><span class="num">3</span> Measuring wrecks from open sonar</h2>
-  <p class="lede">Ireland's INFOMAR programme publishes multibeam bathymetry of its whole seabed. We wrote a measurement that finds the wreck in the depth grid, separates it from the seabed and sand waves, and returns its length, width and height — tuned on 9 survey legs and tested on legs it had never seen.</p>
+  <p class="lede">Ireland's INFOMAR programme publishes multibeam bathymetry of its whole seabed. We wrote a measurement that finds the wreck in the depth grid, separates it from the seabed and sand waves, and returns its length, width and height — tuned on 9 survey legs and tested on <span data-k="s3.test_legs_n">…</span> wrecks from legs it had never seen. It finds <span data-k="s3.test_detect">…</span> of them; <span data-k="s3.test_w20">…</span> of those are within 20&nbsp;% of the surveyors' length. Good enough to rule a size in or out, not to replace a surveyor.</p>
   <figure class="card wide">
     <div class="viewer-head">
       <h3>A wreck in 3D</h3>
