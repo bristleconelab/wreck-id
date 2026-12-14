@@ -23,7 +23,7 @@ Live: **https://wrecks.bristleconelab.org**
 UKHO wrecks and obstructions via EMODnet Human Activities (OGL v3) · INFOMAR, Geological Survey Ireland and Marine
 Institute (CC BY 4.0) · HMSO (1919) *British Vessels Lost at Sea*, transcribed by naval-history.net (facts only) ·
 McCartney, I. (2022) *Echoes from the Deep*, Sidestone Press (facts from the appendices; the book is not redistributed)
-· IGRF-14 · EMODnet Bathymetry. The portal publishes no wreck position finer than ~20 km hexagons and no candidate
+· IGRF-14 · EMODnet Bathymetry. The portal publishes no wreck position finer than a 0.05° grid (about 4 km) and no candidate
 identification. Many of these wrecks are war graves.
 
 Code: MIT. Derived tables in `site/public/data`: CC BY 4.0.

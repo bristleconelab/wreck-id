@@ -1,10 +1,11 @@
 """Build the portal's data files from the analysis results (run on the analysis machine, output is small and public).
 
-Nothing here publishes a wreck position at better than H3 resolution 4 (~22 km hexagon edge), except the 3D
-seabed views, which carry no coordinates at all (local metres around a GSI-published wreck that is already named).
+Nothing here publishes a wreck position finer than a 0.05 degree grid (about 4 km): map points are snapped to that
+grid and carry no name or record id. The 3D seabed views carry no coordinates at all (local metres around a
+GSI-published wreck that is already named).
 
 Usage: build_site_data.py <wreck-id work root> <out_dir>
-Writes: summary.json, audit_hex.geojson, phantom_hex.geojson, audit_ratios.json, calibration.json, expert_rank.json,
+Writes: summary.json, audit_points.geojson, phantom_points.geojson, audit_ratios.json, calibration.json, expert_rank.json,
         measure_validation.json, wrecks3d/index.json + wrecks3d/<slug>.json
 """
 import csv
@@ -14,7 +15,6 @@ import os
 import re
 import sys
 
-import h3
 import numpy as np
 from affine import Affine
 
@@ -24,7 +24,7 @@ import measure  # noqa: E402
 
 os.makedirs(os.path.join(OUT, "wrecks3d"), exist_ok=True)
 R = lambda *p: os.path.join(ROOT, *p)
-HEX_RES = 4
+SNAP = 0.05  # degrees; public map points are snapped to this grid
 RULE = "long30_short50"
 
 
@@ -37,18 +37,12 @@ def rnd(x, n=3):
     return None if x is None or (isinstance(x, float) and not math.isfinite(x)) else round(float(x), n)
 
 
-def hexes(points, props_fn, min_n=3):
-    """points: list of (lat, lon, record). Aggregate to H3 cells, drop cells with < min_n records."""
-    cells = {}
-    for lat, lon, rec in points:
-        cells.setdefault(h3.latlng_to_cell(lat, lon, HEX_RES), []).append(rec)
+def snapped(points, props_fn):
+    """points: list of (lat, lon, record) -> GeoJSON points snapped to the SNAP grid, no names or ids."""
     feats = []
-    for c, recs in cells.items():
-        if len(recs) < min_n:
-            continue
-        ring = [[lo, la] for la, lo in h3.cell_to_boundary(c)]
-        ring.append(ring[0])
-        feats.append(dict(type="Feature", geometry=dict(type="Polygon", coordinates=[ring]), properties=props_fn(recs)))
+    for lat, lon, rec in points:
+        c = [round(round(lon / SNAP) * SNAP, 2), round(round(lat / SNAP) * SNAP, 2)]
+        feats.append(dict(type="Feature", geometry=dict(type="Point", coordinates=c), properties=props_fn(rec)))
     return dict(type="FeatureCollection", features=feats)
 
 
@@ -65,10 +59,8 @@ st = aud["rules"][RULE]
 lo_t, sh_t = st["thresholds"]["long"], st["thresholds"]["short"]
 flags = list(csv.DictReader(open(R("results", "audit_flags.csv"))))
 pts = [(ukho[r["wreck_id"]][0], ukho[r["wreck_id"]][1], r) for r in flags if r["wreck_id"] in ukho and r.get("comparable") == "1"]
-jdump("audit_hex.geojson", hexes(pts, lambda rs: dict(
-    n=len(rs), flagged=sum(int(r[RULE]) for r in rs),
-    share=rnd(sum(int(r[RULE]) for r in rs) / len(rs)),
-    possibly=sum(r["qualifier"] == "POSSIBLY" for r in rs))))
+pts.sort(key=lambda p: int(p[2][RULE]))  # flagged drawn last, on top
+jdump("audit_points.geojson", snapped(pts, lambda r: dict(f=int(r[RULE]), p=int(r["qualifier"] == "POSSIBLY"))))
 lab = list(csv.DictReader(open(R("results", "audit_expert_labels.csv"))))
 ratios = {"confirmed": [], "rejected": []}
 for e in lab:   # exactly the validation set of audit.py (usable == 1)
@@ -154,8 +146,9 @@ jdump("measure_validation.json", dict(rows=val, params=dict(BG=measure.BG, BG_R=
 ph = json.load(open(R("results", "phantom_summary.json")))
 phr = list(csv.DictReader(open(R("results", "phantom_summary_rows.csv"))))
 pts = [(ukho[r["id"][1:]][0], ukho[r["id"][1:]][1], r) for r in phr if r["id"][1:] in ukho and r["has_sonar"] == "0"]
-jdump("phantom_hex.geojson", hexes(pts, lambda rs: dict(n=len(rs), present=sum(int(r["present"]) for r in rs),
-                                                        share=rnd(sum(int(r["present"]) for r in rs) / len(rs))), min_n=2))
+pts.sort(key=lambda p: int(p[2]["present"]))
+jdump("phantom_points.geojson", snapped(pts, lambda r: dict(
+    o=int(r["present"]), d=int(r["last_detec"][:4]) if r["last_detec"][:4].isdigit() else 0)))
 
 # ---------------- seabed plates: named GSI wrecks with a good measurement. Relief above the local seabed (the same
 # median background measure.py uses) and the measured axes, in local metres; no coordinates are written.

@@ -121,8 +121,8 @@ async function main() {
     + `Unfound losses with a calibrated candidate at 0.3 or more: <b>${up.listed} → ${tn.listed}</b>. Those pairs are not listed here; they need an archaeologist and a dive, not a web page.`;
 
   // ---- maps
-  whenVisible($('map-audit'), async () => { const { auditMap } = await import('./maps'); auditMap($('map-audit'), 'data/audit_hex.geojson'); });
-  whenVisible($('map-phantom'), async () => { const { phantomMap } = await import('./maps'); phantomMap($('map-phantom'), 'data/phantom_hex.geojson'); });
+  whenVisible($('map-audit'), async () => { const { auditMap } = await import('./maps'); auditMap($('map-audit'), 'data/audit_points.geojson'); });
+  whenVisible($('map-phantom'), async () => { const { phantomMap } = await import('./maps'); phantomMap($('map-phantom'), 'data/phantom_points.geojson'); });
 
   // ---- seabed plate (plan by default, oblique 3D on request)
   whenVisible($('stage'), async () => {

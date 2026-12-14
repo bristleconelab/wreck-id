@@ -73,11 +73,13 @@ function rose(el: HTMLElement) {
   el.append(svg);
 }
 
-function cartouche(host: HTMLElement, title: string, ramp: string[], lo: string, hi: string, sub: string) {
+type Key = { label: string; fill: string; stroke: string; r: number };
+function cartouche(host: HTMLElement, title: string, keys: Key[], sub: string) {
   const el = document.createElement('div');
   el.className = 'cartouche';
-  el.innerHTML = `<div class="t">${title}</div><div class="ramp" style="background:linear-gradient(90deg,${ramp.join(',')})"></div>`
-    + `<div class="ends"><span>${lo}</span><span>${hi}</span></div><div class="sub">${sub}</div>`;
+  const dot = (k: Key) => `<svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true"><circle r="${k.r}" fill="${k.fill}" stroke="${k.stroke}" stroke-width="1"/></svg>`;
+  el.innerHTML = `<div class="t">${title}</div>` + keys.map((k) => `<div class="mkey">${dot(k)}<span>${k.label}</span></div>`).join('')
+    + `<div class="sub">${sub}</div>`;
   host.append(el);
 }
 
@@ -125,7 +127,7 @@ function base(container: HTMLElement, center: [number, number], zoom: number) {
 }
 
 function tipOn(map: maplibregl.Map, layer: string, html: (p: Record<string, number>) => string) {
-  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'hexpop' });
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'mappop' });
   map.on('mousemove', layer, (e: maplibregl.MapLayerMouseEvent) => {
     const f = e.features?.[0];
     if (!f) return;
@@ -135,30 +137,47 @@ function tipOn(map: maplibregl.Map, layer: string, html: (p: Record<string, numb
   map.on('mouseleave', layer, () => popup.remove());
 }
 
-function hexLayers(map: maplibregl.Map, url: string, ramp: string[], stops: number[]) {
-  map.addSource('hex', { type: 'geojson', data: url });
-  const colour: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['get', 'share'], ...stops.flatMap((v, i) => [v, ramp[i]])] as maplibregl.ExpressionSpecification;
-  map.addLayer({ id: 'hex', type: 'fill', source: 'hex', paint: {
-    'fill-color': colour, 'fill-opacity': ['case', ['<', ['get', 'n'], LOW_N], 0.45, 0.88] } });
-  map.addLayer({ id: 'hex-line', type: 'line', source: 'hex', paint: { 'line-color': '#1a2026', 'line-width': ['case', ['<', ['get', 'n'], LOW_N], 0.4, 0.9], 'line-opacity': 0.7 } });
+const RED = '#c9502e', SLATE = '#22303b', BLUE = '#245e93', GOLD = '#d29a2a';
+
+function pointLayers(map: maplibregl.Map, url: string, key: string, on: { fill: string; r: number }, off: { fill: string; r: number; hollow: boolean }) {
+  map.addSource('pts', { type: 'geojson', data: url });
+  const rad = (r: number): maplibregl.ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 4, r * 0.75, 7, r * 1.6];
+  map.addLayer({ id: 'pts-off', type: 'circle', source: 'pts', filter: ['==', ['get', key], 0], paint: {
+    'circle-radius': rad(off.r), 'circle-color': off.hollow ? 'rgba(0,0,0,0)' : off.fill,
+    'circle-stroke-color': off.hollow ? off.fill : 'rgba(251,249,242,0.75)', 'circle-stroke-width': off.hollow ? 1.2 : 0.6,
+    'circle-opacity': 0.9, 'circle-stroke-opacity': 0.9 } });
+  map.addLayer({ id: 'pts-on', type: 'circle', source: 'pts', filter: ['==', ['get', key], 1], paint: {
+    'circle-radius': rad(on.r), 'circle-color': on.fill, 'circle-stroke-color': '#fbf9f2', 'circle-stroke-width': 0.8 } });
 }
 
 export function auditMap(el: HTMLElement, url: string) {
-  const map = base(el, [-4.6, 54.6], 4.7);
+  const map = base(el, [-4.2, 54.0], 4.45);
   map.on('load', () => {
-    hexLayers(map, url, PRUSSIAN, [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.45]);
-    tipOn(map, 'hex', (p) => `<b>${p.flagged} of ${p.n}</b> comparable named wrecks flagged (${Math.round(p.share * 100)} %)<br>${p.possibly} carry “(POSSIBLY)”${p.n < LOW_N ? '<br><i>few records: read with care</i>' : ''}`);
+    pointLayers(map, url, 'f', { fill: RED, r: 3.4 }, { fill: SLATE, r: 2.3, hollow: false });
+    const tip = (p: Record<string, number>) => (p.f ? '<b>Flagged</b>: sonar length inconsistent with the named ship' : 'Not flagged: sizes agree')
+      + (p.p ? '<br>name carries “(POSSIBLY)”' : '');
+    tipOn(map, 'pts-on', tip);
+    tipOn(map, 'pts-off', tip);
   });
-  cartouche(el, 'Size-inconsistent names', PRUSSIAN, '0 %', '≥ 45 %', 'raw flagged share per hexagon; pale = fewer than 8 records');
+  cartouche(el, 'Size test of the name', [
+    { label: 'flagged: size inconsistent', fill: RED, stroke: '#fbf9f2', r: 4 },
+    { label: 'not flagged', fill: SLATE, stroke: '#fbf9f2', r: 3 },
+  ], 'comparable named records; positions snapped to a 0.05° grid');
   return map;
 }
 
 export function phantomMap(el: HTMLElement, url: string) {
   const map = base(el, [-7.9, 53.3], 5.4);
   map.on('load', () => {
-    hexLayers(map, url, OCHRE, [0, 0.15, 0.3, 0.45, 0.6, 0.8, 1]);
-    tipOn(map, 'hex', (p) => `<b>${p.n}</b> charted points without a sonar length<br>${p.present} show an object, ${p.n - p.present} do not${p.n < LOW_N ? '<br><i>few points: read with care</i>' : ''}`);
+    pointLayers(map, url, 'o', { fill: GOLD, r: 3.6 }, { fill: BLUE, r: 2.6, hollow: true });
+    const tip = (p: Record<string, number>) => (p.o ? '<b>Object</b> within 90 m of the charted point' : '<b>Nothing</b> above the thresholds within 90 m')
+      + (p.d ? `<br>last detected ${p.d}` : '<br>no detection year');
+    tipOn(map, 'pts-on', tip);
+    tipOn(map, 'pts-off', tip);
   });
-  cartouche(el, 'Object on the seabed', OCHRE, '0 %', '100 %', 'raw share of points with an object; pale = fewer than 8 points');
+  cartouche(el, 'Charted points without a sonar length', [
+    { label: 'object found within 90 m', fill: GOLD, stroke: '#fbf9f2', r: 4 },
+    { label: 'nothing found', fill: 'none', stroke: BLUE, r: 3 },
+  ], 'raw detections, before correction; positions snapped to a 0.05° grid');
   return map;
 }
