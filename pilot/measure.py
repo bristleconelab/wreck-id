@@ -30,15 +30,48 @@ from rasterio.windows import from_bounds
 from scipy import ndimage
 
 WIN, RING_IN, RING_OUT, SEARCH = 260.0, 120.0, 220.0, 70.0
-MIN_H = float(os.environ.get("MIN_H", 0.4))        # absolute floor of the footprint threshold (m)
+MIN_H = float(os.environ.get("MIN_H", 0.6))        # absolute floor of the footprint threshold (m)
 FRAC = float(os.environ.get("FRAC", 0.5))         # footprint threshold as a fraction of the peak relief
-BG_R = float(os.environ.get("BG_R", 45.0))         # median-filter radius (m) for the local seabed background
+BG_R = float(os.environ.get("BG_R", 70.0))         # median-filter radius (m) for the local seabed background
 BG = os.environ.get("BG", "median")
 DILATE = int(os.environ.get("DILATE", 0))          # 1 = join fragments one cell apart
-CLIP = float(os.environ.get("CLIP", 130.0))        # ignore relief farther than this from the point (m)               # 'median' or 'plane'
+CLIP = float(os.environ.get("CLIP", 130.0))        # ignore relief farther than this from the point (m)
+MODE = os.environ.get("MODE", "hyst")              # 'frac' (single threshold) or 'hyst' (core + limited growth)
+LOW = float(os.environ.get("LOW", 0.3))            # hysteresis low threshold (m)
+HIGH_FRAC = float(os.environ.get("HIGH_FRAC", 0.3))  # core threshold as fraction of peak relief
+GROW = float(os.environ.get("GROW", 30.0))         # max growth distance from the core (m)               # 'median' or 'plane'
 
 
-def measure_window(z, transform, x0, y0):
+_BG_CACHE = {}
+
+
+def background(z, xs, ys, x0, y0, ring, res, key=None):
+    """Local seabed surface under the wreck. 'median': median filter of radius BG_R, computed on a grid decimated so the
+    kernel is <= 11 cells (fast), then interpolated back; 'plane': least-squares plane on the annulus."""
+    ck = (key, BG, BG_R) if key is not None else None
+    if ck is not None and ck in _BG_CACHE:
+        return _BG_CACHE[ck]
+    if BG == "plane":
+        A = np.c_[xs[ring] - x0, ys[ring] - y0, np.ones(ring.sum())]
+        coef, *_ = np.linalg.lstsq(A, z[ring], rcond=None)
+        base = coef[0] * (xs - x0) + coef[1] * (ys - y0) + coef[2]
+    else:
+        filled = np.where(np.isfinite(z), z, np.nanmedian(z))
+        k = max(3, int(round(2 * BG_R / res)) | 1)
+        step = max(1, int(math.ceil(k / 11)))
+        small = filled[::step, ::step]
+        ks = max(3, int(round(k / step)) | 1)
+        med = ndimage.median_filter(small, size=ks, mode="nearest")
+        base = ndimage.zoom(med, (filled.shape[0] / med.shape[0], filled.shape[1] / med.shape[1]), order=1)
+        base = base[:filled.shape[0], :filled.shape[1]]
+        if base.shape != filled.shape:
+            base = np.pad(base, ((0, filled.shape[0] - base.shape[0]), (0, filled.shape[1] - base.shape[1])), mode="edge")
+    if ck is not None:
+        _BG_CACHE[ck] = base
+    return base
+
+
+def measure_window(z, transform, x0, y0, key=None):
     """z: 2-D elevation array (nan = no data), transform: affine of the window."""
     res = abs(transform.a)
     rows, cols = np.indices(z.shape)
@@ -48,18 +81,25 @@ def measure_window(z, transform, x0, y0):
     ring = (r >= RING_IN) & (r <= RING_OUT) & np.isfinite(z)
     if ring.sum() < 30 or not np.isfinite(z[r <= SEARCH]).any():
         return None
-    if BG == "plane":
-        A = np.c_[xs[ring] - x0, ys[ring] - y0, np.ones(ring.sum())]
-        coef, *_ = np.linalg.lstsq(A, z[ring], rcond=None)
-        base = coef[0] * (xs - x0) + coef[1] * (ys - y0) + coef[2]
-    else:
-        k = max(3, int(round(2 * BG_R / res)) | 1)
-        filled = np.where(np.isfinite(z), z, np.nanmedian(z))
-        base = ndimage.median_filter(filled, size=k, mode="nearest")
+    base = background(z, xs, ys, x0, y0, ring, res, key)
     rel = z - base
     peak_h = np.nanmax(np.where(r <= SEARCH, rel, np.nan))
-    thr = max(MIN_H, FRAC * peak_h) if np.isfinite(peak_h) else MIN_H
-    mask = (np.nan_to_num(rel, nan=-1e9) > thr) & (r <= CLIP)
+    relf = np.nan_to_num(rel, nan=-1e9)
+    if MODE == "hyst" and np.isfinite(peak_h):
+        thr = LOW
+        core_thr = max(MIN_H, HIGH_FRAC * peak_h, LOW)
+        core = (relf > core_thr) & (r <= CLIP)
+        labc, _ = ndimage.label(core, structure=np.ones((3, 3)))
+        nearc = core & (r <= SEARCH)
+        if not nearc.any():
+            return dict(res=res, thr=float(core_thr), length=0.0, width=0.0, height=float(peak_h), ncell=0)
+        pk = np.unravel_index(np.argmax(np.where(nearc, rel, -np.inf)), rel.shape)
+        core = labc == labc[pk]
+        dist = ndimage.distance_transform_edt(~core) * res
+        mask = (relf > LOW) & (dist <= GROW) & (r <= CLIP)
+    else:
+        thr = max(MIN_H, FRAC * peak_h) if np.isfinite(peak_h) else MIN_H
+        mask = (relf > thr) & (r <= CLIP)
     if not mask.any():
         return dict(res=res, thr=thr, length=0.0, width=0.0, height=float(np.nanmax(rel[r <= SEARCH])), ncell=0)
     grow = ndimage.binary_dilation(mask, structure=np.ones((3, 3))) if DILATE else mask
