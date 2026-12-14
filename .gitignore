@@ -1,0 +1,6 @@
+work/
+raw/
+cache/
+results/*.csv
+__pycache__/
+.venv/

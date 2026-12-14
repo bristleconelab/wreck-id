@@ -1,0 +1,183 @@
+"""Stage 1: dimension audit of named UKHO wrecks (UK and Irish waters), validated on McCartney (2022).
+
+A named wreck is FLAGGED when the length the UKHO measured on the seabed (sonar_leng) disagrees with the registered
+length of the ship it is named as (UKHO 'length' field) by more than a threshold on the log scale.
+
+Validation set: the 273 Irish Sea wrecks McCartney surveyed with multibeam (Appendix 1 + 2). For each one whose
+CURRENT UKHO record carries a name, the expert verdict says whether that name stands (label 0) or not (label 1).
+Sensitivity (Se) and specificity (Sp) of each rule are measured there and used to correct the flagged share in the
+whole region (Rogan-Gladen estimator), with a joint bootstrap over both sets for 95 % intervals.
+
+Caveat written into the output: the expert used wreck dimensions himself, so Se/Sp measure agreement with an expert
+dimension judgement, not an independent ground truth.
+
+Usage: audit.py <ukho_wwshipwrecks_all.json> <mccartney_app1.csv> <mccartney_app2.csv> <out_dir> <upstream_src>
+Writes: audit_summary.json, audit_flags.csv (wreck_id, name, lengths, ratio, flags; NO positions).
+"""
+import csv
+import json
+import math
+import re
+import sys
+
+import numpy as np
+
+UKHO, APP1, APP2, OUT, UPSRC = sys.argv[1:6]
+sys.path.insert(0, UPSRC)
+from link import nname, name_match  # noqa: E402  (rpinho/wwi-loss-bearings-2026, MIT)
+
+REGION = (48.0, 62.0, -12.0, 3.0)
+QUAL = re.compile(r"\s*\((POSSIBLY|PROBABLY)\)\s*$", re.I)
+BROKEN = re.compile(r"BROKEN UP|WELL BROKEN|DISPERSED|SCATTERED|BURIED|COLLAPSED|FLATTENED|DEBRIS FIELD|BADLY BROKEN|IN (?:TWO|THREE|SEVERAL) (?:PARTS|PIECES|SECTIONS)")
+MIN_DEPTH = 21.0  # McCartney surveyed wrecks deeper than 21 m
+RULES = {  # name -> (too_long_threshold, too_short_threshold) on ln(sonar/registered)
+    "sym15": (0.15, 0.15),
+    "sym30": (0.30, 0.30),
+    "long15": (0.15, None),     # wreck longer than the ship by >16 %: physically hard to explain
+    "long30_short50": (0.30, 0.50),
+}
+RNG = np.random.default_rng(20261214)
+B = 2000
+
+
+def num(v):
+    try:
+        x = float(v)
+        return x if x > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def flag(r, rule):
+    lo, sh = RULES[rule]
+    return (lo is not None and r > lo) or (sh is not None and r < -sh)
+
+
+# ---------- region table
+recs = {}
+for f in json.load(open(UKHO))["features"]:
+    g = f.get("geometry")
+    if not g:
+        continue
+    lon, lat = g["coordinates"][:2]
+    p = f["properties"]
+    nm = p.get("name") or "n/a"
+    recs[str(p["wreck_id"])] = dict(
+        wreck_id=str(p["wreck_id"]), name=nm, base=QUAL.sub("", nm),
+        qual=(QUAL.search(nm).group(1).upper() if QUAL.search(nm) else ("NONE" if nm != "n/a" else "")),
+        L=num(p.get("length")), S=num(p.get("sonar_leng")), W=num(p.get("width")), SW=num(p.get("sonar_widt")),
+        year=(p.get("date_sunk") or "")[:4], inreg=REGION[0] <= lat <= REGION[1] and REGION[2] <= lon <= REGION[3],
+        amended=(p.get("last_amend") or "")[:8],
+        depth=num(p.get("water_dept")) or num(p.get("depth")),
+        broken=bool(BROKEN.search(" ".join((p.get(k) or "") for k in ("surveying_", "circumstan", "general_co")).upper())))
+    r = recs[str(p["wreck_id"])]
+    r["comparable"] = bool(r["depth"] and r["depth"] >= MIN_DEPTH and not r["broken"])
+named = [r for r in recs.values() if r["inreg"] and r["name"] != "n/a"]
+usable = [r for r in named if r["L"] and r["S"] and r["L"] >= 20]
+for r in usable:
+    r["rL"] = math.log(r["S"] / r["L"])
+
+# ---------- expert labels
+app2 = {r["ukho_no"]: r for r in csv.DictReader(open(APP2))}
+expert = []
+for a in csv.DictReader(open(APP1)):
+    rec = recs.get(a["ukho_no"])
+    if not rec or rec["name"] == "n/a":
+        continue
+    if a["phase2_change"] == "Yes":
+        truth = app2[a["ukho_no"]]["final_name"] if a["ukho_no"] in app2 else a["phase2_id"]
+    elif a["final_status"] in ("Confirmed", "MBES/Archive"):
+        truth = a["ukho_name"]
+    else:
+        truth = ""
+    wrong = not (truth and name_match(nname(rec["base"]), nname(QUAL.sub("", truth))))
+    expert.append(dict(rec, truth=truth, wrong=int(wrong), expert_reason=a["reason"]))
+exp_u = [e for e in expert if e["L"] and e["S"] and e["L"] >= 20]
+for e in exp_u:
+    e["rL"] = math.log(e["S"] / e["L"])
+
+
+def se_sp(rows, rule):
+    pos = [e for e in rows if e["wrong"]]
+    neg = [e for e in rows if not e["wrong"]]
+    se = sum(flag(e["rL"], rule) for e in pos) / len(pos) if pos else float("nan")
+    sp = sum(not flag(e["rL"], rule) for e in neg) / len(neg) if neg else float("nan")
+    return se, sp
+
+
+def rogan_gladen(f, se, sp):
+    d = se + sp - 1
+    return float(np.clip((f + sp - 1) / d, 0, 1)) if d > 0.05 else float("nan")
+
+
+summary = dict(
+    region=REGION, n_named_region=len(named), n_named_usable=len(usable),
+    n_expert_named=len(expert), n_expert_wrong=sum(e["wrong"] for e in expert),
+    n_expert_usable=len(exp_u), n_expert_usable_wrong=sum(e["wrong"] for e in exp_u),
+    expert_wrong_rate_all_named=sum(e["wrong"] for e in expert) / len(expert),
+    caveat="Expert judged with wreck dimensions too: Se/Sp = agreement with an expert dimension judgement. "
+           "Se/Sp come from deep (>21 m) Irish Sea wrecks; only the 'comparable' stratum matches that domain.",
+    expert_depth_ge21=sum(1 for e in exp_u if e["depth"] and e["depth"] >= MIN_DEPTH),
+    expert_broken=sum(1 for e in exp_u if e["broken"]),
+    expert_comparable=sum(1 for e in exp_u if e["comparable"]),
+    rules={})
+strata = {
+    "all": lambda r: True,
+    "comparable(depth>=21m,not broken)": lambda r: r["comparable"],
+    "depth<21m": lambda r: bool(r["depth"]) and r["depth"] < MIN_DEPTH,
+    "broken_text": lambda r: r["broken"],
+    "comparable_qual_NONE": lambda r: r["comparable"] and r["qual"] == "NONE",
+    "comparable_qual_POSSIBLY": lambda r: r["comparable"] and r["qual"] == "POSSIBLY",
+    "comparable_1914_1918": lambda r: r["comparable"] and r["year"].isdigit() and 1914 <= int(r["year"]) <= 1918,
+    "comparable_1939_1945": lambda r: r["comparable"] and r["year"].isdigit() and 1939 <= int(r["year"]) <= 1945,
+    "qual_NONE": lambda r: r["qual"] == "NONE",
+    "qual_PROBABLY": lambda r: r["qual"] == "PROBABLY",
+    "qual_POSSIBLY": lambda r: r["qual"] == "POSSIBLY",
+    "sunk_1914_1918": lambda r: r["year"].isdigit() and 1914 <= int(r["year"]) <= 1918,
+    "sunk_1939_1945": lambda r: r["year"].isdigit() and 1939 <= int(r["year"]) <= 1945,
+    "sunk_other_or_unknown": lambda r: not (r["year"].isdigit() and (1914 <= int(r["year"]) <= 1918 or 1939 <= int(r["year"]) <= 1945)),
+}
+for rule in RULES:
+    se, sp = se_sp(exp_u, rule)
+    out = dict(se=se, sp=sp, strata={})
+    boots_ss = []
+    for _ in range(B):
+        s = [exp_u[i] for i in RNG.integers(0, len(exp_u), len(exp_u))]
+        boots_ss.append(se_sp(s, rule))
+    out["se_ci"] = [float(np.nanpercentile([b[0] for b in boots_ss], q)) for q in (2.5, 97.5)]
+    out["sp_ci"] = [float(np.nanpercentile([b[1] for b in boots_ss], q)) for q in (2.5, 97.5)]
+    for sname, sel in strata.items():
+        rows = [r for r in usable if sel(r)]
+        if len(rows) < 30:
+            continue
+        fl = np.array([flag(r["rL"], rule) for r in rows])
+        f = float(fl.mean())
+        est = rogan_gladen(f, se, sp)
+        bs = []
+        for b in range(B):
+            fb = float(fl[RNG.integers(0, len(fl), len(fl))].mean())
+            bs.append(rogan_gladen(fb, *boots_ss[b]))
+        out["strata"][sname] = dict(n=len(rows), flagged=int(fl.sum()), flagged_share=f, misnamed_share_est=est,
+                                    misnamed_ci=[float(np.nanpercentile(bs, 2.5)), float(np.nanpercentile(bs, 97.5))],
+                                    misnamed_n_est=(est * len(rows)) if est == est else None)
+    summary["rules"][rule] = out
+
+json.dump(summary, open(OUT + "/audit_summary.json", "w"), indent=1)
+with open(OUT + "/audit_flags.csv", "w", newline="") as fh:
+    w = csv.writer(fh)
+    w.writerow(["wreck_id", "name", "qualifier", "year_sunk", "registered_len_m", "sonar_len_m", "ln_ratio"] + list(RULES))
+    for r in sorted(usable, key=lambda r: -abs(r["rL"])):
+        w.writerow([r["wreck_id"], r["name"], r["qual"], r["year"], r["L"], r["S"], round(r["rL"], 3)]
+                   + [int(flag(r["rL"], k)) for k in RULES])
+with open(OUT + "/audit_expert_labels.csv", "w", newline="") as fh:
+    w = csv.writer(fh)
+    w.writerow(["wreck_id", "ukho_name_now", "expert_truth", "wrong", "expert_reason", "registered_len_m", "sonar_len_m"])
+    for e in expert:
+        w.writerow([e["wreck_id"], e["name"], e["truth"], e["wrong"], e["expert_reason"], e["L"], e["S"]])
+
+print(json.dumps({k: v for k, v in summary.items() if k != "rules"}, indent=1))
+for rule, o in summary["rules"].items():
+    a = o["strata"].get("all", {})
+    print(f"{rule:15s} Se {o['se']:.2f} [{o['se_ci'][0]:.2f},{o['se_ci'][1]:.2f}]  Sp {o['sp']:.2f} "
+          f"[{o['sp_ci'][0]:.2f},{o['sp_ci'][1]:.2f}]  flagged {a.get('flagged')}/{a.get('n')}  "
+          f"misnamed est {a.get('misnamed_share_est', float('nan')):.3f} {a.get('misnamed_ci')}")
