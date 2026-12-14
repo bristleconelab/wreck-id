@@ -4,3 +4,5 @@ cache/
 results/*.csv
 __pycache__/
 .venv/
+site/node_modules/
+site/dist/

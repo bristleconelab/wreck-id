@@ -67,6 +67,12 @@ for g, f in groups.items():
     k = sum(x["present"] for x in sel)
     summ["groups"][g] = dict(n=len(sel), object_present=k, share=(k / len(sel)) if sel else None, ci95=wilson(k, len(sel)))
 json.dump(summ, open(OUT, "w"), indent=1)
+with open(OUT.replace(".json", "_rows.csv"), "w", newline="") as fh:   # per record, no positions
+    w = csv.writer(fh)
+    w.writerow(["id", "named", "has_sonar", "present", "last_detec", "L", "W", "H", "res"])
+    for x in rows:
+        w.writerow([x["id"], int(x["named"]), int(x["has_sonar"]), int(x["present"]), x["last_detec"] or "",
+                    round(x["L"], 1), round(x["W"], 1), round(x["H"], 2), round(x["res"], 2)])
 with open(NEWL, "w", newline="") as fh:
     w = csv.writer(fh)
     w.writerow(["ukho_wreck_id", "measured_len_m", "measured_wid_m", "peak_relief_m", "grid_res_m"])

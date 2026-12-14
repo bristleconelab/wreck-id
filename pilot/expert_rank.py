@@ -21,6 +21,7 @@ import sys
 import numpy as np
 
 UP, APP2, CLEAN, Q3S = sys.argv[1:5]
+OUTJ = sys.argv[5] if len(sys.argv) > 5 else None
 sys.path.insert(0, UP + "/src")
 from link import nname, name_match  # noqa: E402
 from q1q2 import points             # noqa: E402
@@ -100,6 +101,8 @@ for r, (h, a) in zip(P, cases):
     for k, sc_ in scores.items():
         res[k].append(int((sc_ > sc_[t]).sum()) + 1)
 n = len(cases)
+if OUTJ:
+    json.dump(dict(n=n, ranks={k: list(map(int, v)) for k, v in res.items()}), open(OUTJ, "w"), indent=1)
 print(f"expert HMSO cases: {n}")
 for k, rk in res.items():
     rk = np.array(rk)

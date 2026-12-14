@@ -208,9 +208,9 @@ for rule in RULES:
 json.dump(summary, open(OUT + "/audit_summary.json", "w"), indent=1)
 with open(OUT + "/audit_flags.csv", "w", newline="") as fh:
     w = csv.writer(fh)
-    w.writerow(["wreck_id", "name", "qualifier", "year_sunk", "registered_len_m", "sonar_len_m", "ln_ratio"] + list(RULES))
+    w.writerow(["wreck_id", "name", "qualifier", "year_sunk", "registered_len_m", "sonar_len_m", "ln_ratio", "comparable"] + list(RULES))
     for r in sorted(usable, key=lambda r: -abs(r["rL"])):
-        w.writerow([r["wreck_id"], r["name"], r["qual"], r["year"], r["L"], r["S"], round(r["rL"], 3)]
+        w.writerow([r["wreck_id"], r["name"], r["qual"], r["year"], r["L"], r["S"], round(r["rL"], 3), int(r["comparable"])]
                    + [int(flag(r["rL"], k)) for k in RULES])
 with open(OUT + "/audit_expert_labels.csv", "w", newline="") as fh:
     w = csv.writer(fh)

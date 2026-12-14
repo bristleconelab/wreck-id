@@ -1,12 +1,29 @@
-# wreck-id
+# Wreck ID
 
-Naming unidentified WWI and WWII shipwrecks in UK and Irish waters from open data, with calibrated uncertainty.
+**Are the charted shipwrecks around Britain and Ireland the ships we think they are?** An open, reproducible test of
+wreck names with three kinds of evidence — size on the seabed, the position reported in 1914–18 with the compass
+corrected, and fresh multibeam sonar — each checked against wrecks that experts have already identified.
 
-Status: research pilot (private). Builds on rpinho/wwi-loss-bearings-2026 (MIT) and is validated against the 273
-multibeam-surveyed Irish Sea wrecks of McCartney (2022), *Echoes from the Deep*.
+Live: **https://wrecks.bristleconelab.org**
 
-- Stage 1: dimension audit of named UKHO wrecks (`pilot/audit.py`).
-- Stage 2: loss-to-wreck matching with a size model calibrated on expert identifications.
-- Stage 3: wreck dimensions measured from open multibeam where the UKHO record has none.
+## What it does
 
-No wreck position is published by this project. Many of these sites are war graves.
+- **Name audit.** Flags named UKHO wrecks whose surveyed length cannot belong to the named ship, validated on the
+  273 Irish Sea wrecks surveyed and identified by McCartney (2022) and on Irish wrecks named alike by GSI and UKHO;
+  the flagged share is corrected for the rule's sensitivity and specificity (Rogan–Gladen, bootstrap).
+- **Loss matching.** The open WWI loss-to-wreck model of
+  [wwi-loss-bearings](https://doi.org/10.5281/zenodo.25127803) with an expert-calibrated size term.
+- **Seabed measurement.** Length, width and height of wrecks from INFOMAR multibeam grids, tuned on 9 survey legs and
+  tested on legs it never saw; and a check of whether anything lies at charted wreck points at all.
+
+## Data
+
+UKHO wrecks and obstructions via EMODnet Human Activities (OGL v3) · INFOMAR, Geological Survey Ireland and Marine
+Institute (CC BY 4.0) · HMSO (1919) *British Vessels Lost at Sea*, transcribed by naval-history.net (facts only) ·
+McCartney, I. (2022) *Echoes from the Deep*, Sidestone Press (facts from the appendices; the book is not redistributed)
+· IGRF-14 · EMODnet Bathymetry. The portal publishes no wreck position finer than ~20 km hexagons and no candidate
+identification. Many of these wrecks are war graves.
+
+Code: MIT. Derived tables in `site/public/data`: CC BY 4.0.
+
+A [Bristlecone Lab](https://github.com/bristleconelab) project.
