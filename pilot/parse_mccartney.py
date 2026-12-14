@@ -119,6 +119,9 @@ if __name__ == "__main__" and len(sys.argv) > 3 and sys.argv[1] == "app1":
         w.writeheader()
         w.writerows(rows)
     import collections
+    for r in rows:   # a confirmed row without a parsed name would silently count as 'UKHO name wrong' in audit.py
+        if r["final_status"] in ("Confirmed", "MBES/Archive") and r["phase2_change"] != "Yes" and not r["ukho_name"]:
+            print("WARNING: confirmed row without a parsed UKHO name:", r["ukho_no"], file=sys.stderr)
     print("app1 rows", len(rows), collections.Counter(r["final_status"] for r in rows),
           collections.Counter(r["reason"] for r in rows if r["phase1_change"] == "Yes"))
     sys.exit(0)

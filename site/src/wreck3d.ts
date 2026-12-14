@@ -1,105 +1,86 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { decode, rampRGB, type Grid } from './dtm';
 
-export interface Grid { nx: number; ny: number; res: number; zmin: number; zmax: number; q: number[] }
-
-// height above the local seabed: subtract a least-squares plane fitted to the outer 15 % border of the window
-function relief(z: Float32Array, nx: number, ny: number) {
-  const bx = Math.max(2, Math.round(nx * 0.15)), by = Math.max(2, Math.round(ny * 0.15));
-  let n = 0, sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0;
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    if (i >= bx && i < nx - bx && j >= by && j < ny - by) continue;
-    const v = z[j * nx + i];
-    n++; sx += i; sy += j; sz += v; sxx += i * i; syy += j * j; sxy += i * j; sxz += i * v; syz += j * v;
-  }
-  // solve [sxx sxy sx; sxy syy sy; sx sy n] [a b c] = [sxz syz sz]
-  const M = [[sxx, sxy, sx, sxz], [sxy, syy, sy, syz], [sx, sy, n, sz]];
-  for (let c = 0; c < 3; c++) {
-    const p = M[c][c];
-    for (let k = c; k < 4; k++) M[c][k] /= p;
-    for (let r = 0; r < 3; r++) if (r !== c) { const f = M[r][c]; for (let k = c; k < 4; k++) M[r][k] -= f * M[c][k]; }
-  }
-  const [a, b, c] = [M[0][3], M[1][3], M[2][3]];
-  const out = new Float32Array(z.length);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) out[j * nx + i] = z[j * nx + i] - (a * i + b * j + c);
-  return out;
-}
-
-// sequential blue -> warm ramp for relief (0 = seabed)
-const STOPS: [number, THREE.Color][] = [[-1, new THREE.Color('#0e3d7e')], [0, new THREE.Color('#2370cd')], [1, new THREE.Color('#6aabf1')],
-  [3, new THREE.Color('#cce3fd')], [6, new THREE.Color('#f7a06f')], [10, new THREE.Color('#f47230')]];
-function ramp(v: number, out: THREE.Color) {
-  if (v <= STOPS[0][0]) return out.copy(STOPS[0][1]);
-  for (let i = 1; i < STOPS.length; i++) if (v <= STOPS[i][0]) {
-    const [a, ca] = STOPS[i - 1], [b, cb] = STOPS[i];
-    return out.copy(ca).lerp(cb, (v - a) / (b - a));
-  }
-  return out.copy(STOPS[STOPS.length - 1][1]);
-}
-
+// Oblique 3D view of the same relief as the plan plate (relief above the local seabed, same colour ramp).
+// Renders only when something changes (camera move, resize, new wreck), not every frame.
 export class WreckView {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private mesh?: THREE.Mesh;
-  private exag = 3;
+  private exag = 2;
   private last?: Grid;
+  private pending = false;
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     host.append(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(40, 1, 1, 5000);
-    this.camera.position.set(220, 200, 260);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 1, 5000);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
-    this.scene.add(new THREE.HemisphereLight(0xdfefff, 0x203040, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(-200, 300, 150);
+    this.controls.maxPolarAngle = Math.PI * 0.47;
+    this.controls.addEventListener('change', () => this.request());
+    this.scene.add(new THREE.HemisphereLight(0xf4efe2, 0x2a3640, 1.4));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+    sun.position.set(-200, 280, -200);   // from the north-west, as on the plan plate
     this.scene.add(sun);
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
-    const loop = () => { this.controls.update(); this.renderer.render(this.scene, this.camera); requestAnimationFrame(loop); };
-    loop();
+  }
+
+  private request() {
+    if (this.pending) return;
+    this.pending = true;
+    requestAnimationFrame(() => { this.pending = false; this.renderer.render(this.scene, this.camera); });
   }
 
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
+    if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
-    this.camera.aspect = w / Math.max(1, h);
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.request();
   }
 
-  setBackground(css: string) { this.scene.background = new THREE.Color(css); }
+  setBackground(css: string) { this.scene.background = new THREE.Color(css); this.request(); }
 
-  setExaggeration(x: number) { this.exag = x; if (this.last) this.show(this.last); }
+  setExaggeration(x: number) { this.exag = x; if (this.last) this.show(this.last, false); }
 
-  show(g: Grid) {
+  show(g: Grid, resetCamera = true) {
     this.last = g;
-    if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); }
-    const z = new Float32Array(g.q.length);
-    for (let i = 0; i < z.length; i++) z[i] = g.zmin + (g.q[i] / 65535) * (g.zmax - g.zmin);
-    const rel = relief(z, g.nx, g.ny);
+    if (this.mesh) {
+      this.scene.remove(this.mesh);
+      this.mesh.geometry.dispose();
+      (this.mesh.material as THREE.Material).dispose();
+    }
+    const rel = decode(g);
     const W = g.nx * g.res, H = g.ny * g.res;
     const geo = new THREE.PlaneGeometry(W, H, g.nx - 1, g.ny - 1);
-    geo.rotateX(-Math.PI / 2);
+    geo.rotateX(-Math.PI / 2);   // plane rows run north (-z) to south (+z): row 0 is north, as in the grid
     const pos = geo.attributes.position as THREE.BufferAttribute;
-    const col = new Float32Array(pos.count * 3), c = new THREE.Color();
+    const col = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       pos.setY(i, rel[i] * this.exag);
-      ramp(rel[i], c);
-      col.set([c.r, c.g, c.b], i * 3);
+      const [r, gg, b] = rampRGB(rel[i]);
+      col.set([r / 255, gg / 255, b / 255], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    this.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, flatShading: false }));
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }));
     this.scene.add(this.mesh);
-    const r = Math.max(W, H);
-    this.camera.position.set(r * 0.55, r * 0.6, r * 0.75);
-    this.controls.target.set(0, 0, 0);
+    if (resetCamera) {
+      const r = Math.max(W, H);
+      this.camera.position.set(-r * 0.75, r * 0.85, r * 1.05);
+      this.controls.target.set(0, 0, 0);
+      this.controls.update();
+    }
+    this.request();
   }
+
+  resizeNow() { this.resize(); }
 }

@@ -8,9 +8,19 @@ split-B accuracy/calibration is due to the size evidence:
   V2 'lr_clean'    : expected ship length = registered length from the loss's own UKHO record when present (else a
                      tonnage model refit on registered lengths); match density = 2-component mixture fitted on the
                      McCartney pairs whose UKHO name the expert confirms (core ~ UKHO sonar vs ship, tail ~ broken/buried).
+                     UPPER BOUND: split-B controls always carry a UKHO record (that is how they are linked), unfound losses
+                     never do, so this variant sees better ship lengths in evaluation than in use.
+  V3 'lr_clean_ton': as V2 but the expected length always comes from the tonnage model, for controls and unfound
+                     losses alike: the setting the method actually runs in.
+  'upstream'       : the unmodified upstream model, re-run here only to record the extra calibration diagnostics.
+
+The mixture is fitted without any McCartney pair whose wreck is also a rpinho control (no overlap with evaluation).
+Extra diagnostics (not in upstream): per calibration bin the mean predicted probability, and the number of split-B
+losses whose wreck was present in each draw (the denominator of top-1 accuracy when q < 1).
 
 Usage: q3b.py <upstream_root> <variant> <q_presence> <draws> <audit_expert_labels.csv> <out_json>
 """
+import collections
 import csv
 import json
 import math
@@ -20,7 +30,9 @@ import numpy as np
 
 UP, VAR, QP, DRAWS, LABELS, OUT = sys.argv[1], sys.argv[2], float(sys.argv[3]), int(sys.argv[4]), sys.argv[5], sys.argv[6]
 sys.path.insert(0, UP + "/src")
+sys.path.insert(0, __import__("os").path.dirname(__file__))
 import q3  # noqa: E402
+from sizemodel import fit_mixture, norm  # noqa: E402
 
 raw = {str(f["properties"]["wreck_id"]): f["properties"]
        for f in json.load(open(UP + "/data_raw/ukho_wwshipwrecks_all.json"))["features"]}
@@ -34,29 +46,11 @@ def num(v):
         return None
 
 
-def norm(x, m, s):
-    return np.exp(-0.5 * ((x - m) / s) ** 2) / (s * math.sqrt(2 * math.pi))
-
-
-def fit_mixture(x, iters=500):
-    """Two Gaussians on ln(sonar/registered): core (mean free, small sd) + tail (wide)."""
-    x = np.asarray(x)
-    w, m1, s1, m2, s2 = 0.8, 0.0, 0.08, -0.2, 0.4
-    for _ in range(iters):
-        p1 = w * norm(x, m1, s1)
-        p2 = (1 - w) * norm(x, m2, s2)
-        r = p1 / (p1 + p2)
-        w = r.mean()
-        m1 = (r * x).sum() / r.sum()
-        s1 = max(math.sqrt((r * (x - m1) ** 2).sum() / r.sum()), 0.03)
-        m2 = ((1 - r) * x).sum() / (1 - r).sum()
-        s2 = max(math.sqrt(((1 - r) * (x - m2) ** 2).sum() / (1 - r).sum()), 0.15)
-    return dict(w=float(w), m1=float(m1), s1=float(s1), m2=float(m2), s2=float(s2), n=len(x))
-
-
-# ---- expert-calibrated size model
-pairs = [r for r in csv.DictReader(open(LABELS)) if r["wrong"] == "0"
+# ---- expert-calibrated size model (pairs that are also rpinho controls are left out)
+CONTROL_WRECKS = {h["wreck_id"] for h in csv.DictReader(open(UP + "/data/losses.csv")) if h.get("wreck_id")}
+pairs = [r for r in csv.DictReader(open(LABELS)) if r["wrong"] == "0" and r["wreck_id"] not in CONTROL_WRECKS
          and num(r["registered_len_m"]) and num(r["sonar_len_m"]) and float(r["registered_len_m"]) >= 20]
+N_PAIRS_DROPPED = sum(1 for r in csv.DictReader(open(LABELS)) if r["wrong"] == "0" and r["wreck_id"] in CONTROL_WRECKS)
 MIX = fit_mixture([math.log(float(r["sonar_len_m"]) / float(r["registered_len_m"])) for r in pairs])
 # tonnage -> registered length, all named UK/IE records (ship facts, not wreck facts: no misattribution issue)
 xs, ys = [], []
@@ -88,7 +82,7 @@ def expected_len(r, sm):
         return math.log(L), 0.03
     if not r.get("grt"):
         return None, None
-    if VAR == "lr_clean":
+    if VAR in ("lr_clean", "lr_clean_ton"):
         return TON["a"] + TON["b"] * math.log(float(r["grt"])), TON["sd"]
     return math.log(sm["a"] * float(r["grt"]) ** sm["b"]), sm["sigma"]
 
@@ -110,7 +104,7 @@ def build_patched(losses, wrecks, model, sm):
         g[(W_od > 0) & (W_od < int(r["date"][:4]))] = 0.0
         mu, sd_ship = expected_len(r, sm)
         if mu is not None:
-            if VAR == "lr_clean":
+            if VAR in ("lr_clean", "lr_clean_ton"):
                 f = (MIX["w"] * norm(W_lnS, mu + MIX["m1"], math.hypot(MIX["s1"], sd_ship))
                      + (1 - MIX["w"]) * norm(W_lnS, mu + MIX["m2"], math.hypot(MIX["s2"], sd_ship)))
             else:
@@ -121,8 +115,21 @@ def build_patched(losses, wrecks, model, sm):
     return K
 
 
-q3.size_model = size_model_patched
-q3.build = build_patched
+if VAR != "upstream":
+    q3.size_model = size_model_patched
+    q3.build = build_patched
+# keep the last (draws + 1) Sinkhorn results: the split-B calibration matrices (+ the candidate-scoring one)
+SK = collections.deque(maxlen=DRAWS + 1)
+_sinkhorn = q3.sinkhorn
+
+
+def sinkhorn_rec(K, eta):
+    P = _sinkhorn(K, eta)
+    SK.append(P)
+    return P
+
+
+q3.sinkhorn = sinkhorn_rec
 captured = {}
 _dump = q3.json.dump
 
@@ -134,7 +141,19 @@ def capture(obj, fh, **kw):
 
 q3.json.dump = capture
 q3.main(QP, DRAWS, "_" + VAR)
-captured.update(variant=VAR, mixture=MIX, tonnage_model=TON, background=BG)
+calls = list(SK)
+draw_mats = [calls[0]] + calls[2:] if len(calls) == DRAWS + 1 else calls[-DRAWS:]
+nU, nP, nB = captured["n_unmatched_losses"], captured["n_unnamed_wrecks"], captured["n_split_B"]
+n_present = sum(Pd.shape[1] - nP for Pd in draw_mats)
+for c in captured["calibration"]:
+    b0, b1 = c["bin"]
+    vals = np.concatenate([Pd[nU:nU + nB][(Pd[nU:nU + nB] >= max(b0, 0.01)) & (Pd[nU:nU + nB] < (b1 if b1 < 1 else 1.0001))]
+                           for Pd in draw_mats])
+    c["mean_p"] = float(vals.mean()) if vals.size else None
+    assert vals.size == c["n_pairs"], (vals.size, c["n_pairs"])
+captured.update(variant=VAR, mixture=MIX, mixture_pairs_dropped_overlap=N_PAIRS_DROPPED, tonnage_model=TON,
+                background=BG, n_splitB_present=int(n_present), n_splitB_trials=nB * DRAWS,
+                splitB_top1_share_of_present=captured["splitB_top1"] / n_present if n_present else None)
 json.dump(captured, open(OUT, "w"), indent=1, default=float)
 print("VARIANT", VAR, "q", QP, "top1", captured.get("splitB_top1"), "listed", captured.get("n_listed"),
       "mix", {k: round(v, 3) if isinstance(v, float) else v for k, v in MIX.items()},

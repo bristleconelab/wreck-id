@@ -4,148 +4,169 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wreck ID · Are the shipwrecks around Britain and Ireland named correctly?</title>
-<meta name="description" content="An open, reproducible test of the names on charted shipwrecks around Britain and Ireland: a dimension audit validated against expert multibeam surveys, calibrated matching of WWI loss reports with 1917 compass correction, and wreck sizes measured from open multibeam bathymetry.">
+<meta name="description" content="An open, reproducible test of the names on charted shipwrecks around Britain and Ireland: a dimension audit validated against expert multibeam identifications, calibrated matching of WWI loss reports with 1917 compass correction, and wreck sizes measured from open multibeam bathymetry.">
 <link rel="canonical" href="https://wrecks.bristleconelab.org/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Wreck ID · Are the shipwrecks around Britain and Ireland named correctly?">
-<meta property="og:description" content="Dimension audit of named UKHO wrecks validated against expert multibeam surveys, calibrated WWI loss matching, and open multibeam measurements.">
+<meta property="og:description" content="Dimension audit of named UKHO wrecks validated against expert multibeam identifications, calibrated WWI loss matching, and open multibeam measurements.">
 <meta property="og:url" content="https://wrecks.bristleconelab.org/">
 <meta property="og:image" content="https://wrecks.bristleconelab.org/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="light dark">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./">Wreck&nbsp;ID</a>
-  <nav>
-    <a href="#problem">Problem</a><a href="#audit">1 · Names</a><a href="#match">2 · Losses</a><a href="#measure">3 · Seabed</a><a href="#method">Method</a><a href="#data">Data</a>
+  <a class="brand" href="./">Wreck ID</a>
+  <nav aria-label="Sections">
+    <a href="#problem">The problem</a><a href="#audit">I · Names</a><a href="#match">II · Losses</a><a href="#measure">III · Seabed</a><a href="#method">Method</a><a href="#data">Data</a>
   </nav>
-  <button id="theme" class="ghost" aria-label="Toggle light or dark theme">◐</button>
+  <button id="theme" class="ghost" aria-label="Switch between paper and night colours">Paper / Night</button>
 </header>
 
 <main>
-<section class="hero">
-  <p class="kicker">Open data · Britain and Ireland · 1914–1945</p>
+<section class="masthead">
+  <p class="series">A hydrographic audit of British and Irish waters · Bristlecone Lab</p>
   <h1>Are the wrecks on the chart the ships we think they are?</h1>
-  <p class="lede">Around Britain and Ireland, more than <b data-k="s1.n_named_region">…</b> charted shipwrecks carry a name. We test those names with three independent kinds of open evidence — the size of the wreck on the seabed, the position the crew reported in 1914–18, and fresh multibeam sonar — and we check every method against wrecks that experts have already identified.</p>
-  <div class="tiles">
-    <div class="tile"><span class="big" data-k="s1.comparable_pct">…</span><span class="cap">of named wrecks in deep, intact condition are probably <b>not</b> the ship on the chart <span class="ci" data-k="s1.comparable_ci"></span></span></div>
-    <div class="tile"><span class="big" data-k="s2.top1_gain">…</span><span class="cap">more WWI losses ranked to the right wreck when the wreck's size is used properly (held-out, <span data-k="s2.n">…</span> losses, realistic setting); a modest gain, and the probabilities need care</span></div>
-    <div class="tile"><span class="big" data-k="s3.phantom_pct">…</span><span class="cap">of charted, unnamed wreck points that never got a sonar length show any object on modern multibeam <span class="ci" data-k="s3.phantom_ci"></span></span></div>
+  <p class="subtitle">Testing the names of charted shipwrecks with wreck dimensions, 1917 compass bearings and open multibeam sonar</p>
+  <div class="meta"><span>Research results · December 2026</span><span>Not yet peer reviewed</span><span>Code MIT · derived data CC BY 4.0</span><span>No wreck positions published</span></div>
+  <div class="abstract">
+    <p><span class="label">Summary.</span>Around Britain and Ireland, <b data-k="s1.n_named_region">…</b> charted shipwreck records carry a ship's name. Many of those names were given decades ago from loss reports, not from a survey of the wreck. We test them with three kinds of open evidence and check every method against wrecks that an expert has already identified by multibeam survey (McCartney 2022).</p>
+    <p>A wreck can be shorter than its ship but hardly much longer. In deep water, among wrecks not noted as broken up, the measured length contradicts the named ship for <b data-k="s1.raw_pct">…</b> of records; corrected for how often this test catches a wrong name, about <b data-k="s1.comparable_pct">…</b> of those names are probably wrong. Using a wreck's size when matching First World War loss reports to wrecks helps only a little. At most charted wreck points that never received a sonar length, modern multibeam shows nothing wreck-sized.</p>
   </div>
-  <p class="note">Status: research results, not yet peer reviewed. No wreck position is published here beyond ~20&nbsp;km hexagons. Many of these sites are war graves.</p>
+  <p class="status">Many of these sites are war graves, and some are protected by law. A size-inconsistent name is a reason to look again, not a correction. Positions are shown only as ~20&nbsp;km hexagons.</p>
+
+  <div class="tablewrap">
+  <table class="book" id="table1">
+    <caption><b>Table 1.</b> Principal findings. “Raw” is what each test reports; “adjusted” corrects for the test's measured error rates. Intervals are 95&nbsp;%. Every number is read from the analysis outputs.</caption>
+    <thead><tr><th>Question</th><th class="n">Raw</th><th class="n">Adjusted</th><th class="n">95 % interval</th><th class="n">n</th><th>Domain and caveat</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
 </section>
 
-<section id="problem" class="band">
-  <h2>The problem in one picture</h2>
-  <div class="two">
+<section id="problem">
+  <div class="rule-top"></div>
+  <h2><span class="secno">Introduction</span>The problem in one picture</h2>
+  <div class="sheet-wrap">
     <div>
-      <p>In 1917 a ship's master reported his sinking as <i>“20 miles south of lighthouse A, 20 miles west of lighthouse B”</i>. Those directions were usually read off a <b>magnetic compass</b>. In 1917 magnetic north in these waters lay about <b>19° west of true north</b>, so plotting the words against true north puts the two fixes far apart. Correct the compass, and they close up.</p>
-      <p>Even then, the reported spot is miles from the wreck. Dozens of wrecks lie in that circle, and many of them were given names decades ago from exactly such reports. The question is <b>which wreck is which</b> — and whether the names already on the chart hold up.</p>
-      <p class="small">Drag the slider to change the compass correction. The geometry is schematic; the declination range is the real one for south-west Ireland, 1917 (IGRF-14).</p>
+      <p>In 1917 a master reported the loss of his ship as <i>“20 miles south of lighthouse A, 20 miles west of lighthouse B”</i>. Such bearings were usually read off a <b>magnetic compass</b>. In 1917 magnetic north in these waters lay about 19° west of true north, so plotting the words against true north puts the two fixes far apart; correcting the compass brings them together.</p>
+      <p>Even then, the reported spot is miles from the wreck, and dozens of wrecks lie within that distance. Many of them were named long ago from exactly such reports. The question is which wreck is which, and whether the names already on the chart hold up.</p>
+      <p class="credits">Move the slider to apply the compass correction. The geometry is schematic; the declination is the value for south-west Ireland in 1917 (IGRF-14).</p>
     </div>
-    <figure class="card">
-      <svg id="compass" viewBox="0 0 520 420" role="img" aria-label="Two reported positions converging when the compass declination is applied"></svg>
-      <label class="slider">Compass correction <input id="decl" type="range" min="-22" max="0" step="0.5" value="0"> <output id="declv">0°</output></label>
-      <figcaption>Gap between the two fixes: <b id="gap">…</b></figcaption>
+    <figure class="plate">
+      <svg id="compass" viewBox="0 0 560 470" role="img" aria-label="Plotting sheet: two reported positions converge when the 1917 magnetic declination is applied"></svg>
+      <label class="slider">Compass correction <input id="decl" type="range" min="-22" max="0" step="0.5" value="0"> <output id="declv">0.0°</output></label>
+      <figcaption><span class="fig">Figure 1.</span> <i>A loss report plotted on a schematic sheet.</i> Distance between the two fixes: <b id="gap" class="mono">…</b>.</figcaption>
     </figure>
   </div>
 </section>
 
 <section id="audit">
-  <h2><span class="num">1</span> Do the named wrecks have the right size?</h2>
-  <p class="lede">Every named UKHO wreck record carries the ship's registered length, and many also carry the length the surveyors measured on the seabed. A wreck can look shorter than its ship — it breaks, collapses or sinks into sand — but it can hardly be much longer. We flag a name when the wreck is <b>more than 35&nbsp;% longer</b> than the ship, or <b>shorter than 61&nbsp;%</b> of it.</p>
-  <div class="two">
-    <figure class="card">
-      <h3>Expert test: does the rule find the wrong names?</h3>
+  <div class="rule-top"></div>
+  <h2><span class="secno">Section I</span>Do the named wrecks have the right size?</h2>
+  <p class="lede">A UKHO wreck record carries the registered length of the ship it is named as, and often also the length that surveyors measured on the seabed. We flag a name when the wreck is more than <b data-k="s1.long_pct">…</b> longer than the ship or shorter than <b data-k="s1.short_pct">…</b> of it. Of <span data-k="s1.n_named_region">…</span> named records, <span data-k="s1.n_checkable">…</span> carry both lengths (ship at least 20&nbsp;m); the estimate uses the <span data-k="s1.n_comparable">…</span> of them in water deeper than 21&nbsp;m that are not noted as broken up, the conditions under which the test was validated.</p>
+  <div class="pair">
+    <figure class="plate">
+      <div class="plate-head"><h3>Expert test of the rule</h3></div>
+      <div class="legend"><span><i class="key s1"></i>name confirmed by the expert</span><span><i class="key s2"></i>name rejected by the expert</span><span><i class="key" style="background:repeating-linear-gradient(45deg,var(--hatch) 0 1px,transparent 1px 5px)"></i>flagged by the rule</span></div>
       <div id="hist" class="chart"></div>
-      <figcaption>Ratio of the measured wreck length to the named ship's length, for the Irish Sea wrecks that McCartney (2022) surveyed with multibeam. <span class="sw s1"></span>names the expert confirmed, <span class="sw s2"></span>names the expert rejected. Shaded: outside the rule's bounds. The rule catches <b data-k="s1.se_pct">…</b> of rejected names (sensitivity) and leaves <b data-k="s1.sp_pct">…</b> of confirmed names alone (specificity; also checked on <span data-k="s1.n_gsi">…</span> Irish wrecks named the same by two agencies).</figcaption>
+      <figcaption><span class="fig">Figure 2.</span> <i>Measured wreck length divided by the named ship's length</i>, for the <span data-k="s1.n_expert_usable">…</span> Irish Sea wrecks surveyed with multibeam and identified by McCartney (2022) that carry both lengths. The rule catches <b data-k="s1.se_pct">…</b> of the rejected names (sensitivity) and leaves <b data-k="s1.sp_pct">…</b> of confirmed names alone (specificity, pooled with <span data-k="s1.n_gsi">…</span> Irish wrecks that two agencies name the same).</figcaption>
     </figure>
-    <figure class="card">
-      <h3>How many names are probably wrong?</h3>
+    <figure class="plate">
+      <div class="plate-head"><h3>Estimated share of wrong names</h3></div>
       <div id="forest" class="chart"></div>
-      <figcaption>Estimated share of misnamed wrecks with 95&nbsp;% intervals, after correcting the flagged share for the rule's sensitivity and specificity (Rogan–Gladen estimator, bootstrap). “Comparable” = water deeper than 21&nbsp;m and no note of a broken-up wreck, the conditions the expert survey covered. Shallow and broken wrecks are shown for completeness: there the rule is unreliable.</figcaption>
+      <figcaption><span class="fig">Figure 3.</span> <i>Misnamed share by group</i>: the flagged share corrected for the rule's sensitivity and specificity (Rogan–Gladen), with bootstrap 95&nbsp;% intervals. Filled squares: groups in the validated domain. Open squares (†): shallow or broken wrecks, where the rule's error rates are not known; shown for completeness only.</figcaption>
     </figure>
   </div>
-  <figure class="card wide">
-    <h3>Where the size-inconsistent names are</h3>
+  <figure class="plate">
+    <div class="plate-head"><h3>Where the size-inconsistent names are</h3></div>
     <div id="map-audit" class="map"></div>
-    <figcaption>Share of comparable named wrecks (deeper than 21&nbsp;m, not noted as broken up) flagged by the rule, per hexagon (~20&nbsp;km); raw flagged share, before the sensitivity correction. Hexagons with fewer than 3 such wrecks are hidden. Hover a hexagon for counts. Bathymetry: EMODnet.</figcaption>
+    <figcaption><span class="fig">Figure 4.</span> <i>Share of comparable named wrecks flagged by the rule</i>, per hexagon (~20&nbsp;km); raw share, before correction. Hexagons with fewer than 3 such wrecks are hidden; paler hexagons rest on fewer than 8. Bathymetry: EMODnet.</figcaption>
   </figure>
 </section>
 
-<section id="match" class="band">
-  <h2><span class="num">2</span> Which lost ship is which wreck?</h2>
-  <p class="lede">We start from the best open matching model (the <a href="https://doi.org/10.5281/zenodo.25127803">wwi-loss-bearings</a> study, 2026: WWI loss reports from <i>British Vessels Lost at Sea</i>, compass-corrected, against UKHO wrecks) and change one thing: how a wreck's size counts as evidence. Instead of a rough size-from-tonnage guess, we use the ship's registered length and a size-error model learned from expert-confirmed wrecks.</p>
-  <div class="two">
-    <figure class="card">
-      <div class="viewer-head"><h3>Are the probabilities honest?</h3>
-        <select id="calib-q" aria-label="Assumption about findable losses"><option value="q1">if every loss has a charted wreck</option><option value="q31" selected>realistic: ~31 % of losses findable</option></select></div>
+<section id="match">
+  <div class="rule-top"></div>
+  <h2><span class="secno">Section II</span>Which lost ship is which wreck?</h2>
+  <p class="lede">We start from the best open matching model, the study of <a href="https://doi.org/10.5281/zenodo.25127803">Pinho (2026)</a>, which matches compass-corrected loss reports from <i>British Vessels Lost at Sea</i> to UKHO wrecks, and change one thing: how a wreck's size counts as evidence. The size-error model is learned from expert-confirmed wrecks, and the ship's expected length comes from its tonnage, which is known for every loss. A second variant uses the registered length, which is at hand only for losses already linked to a record; it is an upper bound.</p>
+  <div class="pair">
+    <figure class="plate">
+      <div class="plate-head"><h3>Are the probabilities honest?</h3>
+        <select id="calib-q" aria-label="Share of losses assumed to have a charted wreck"><option value="q31" selected>realistic: 31 % of losses findable</option><option value="q1">every loss has a charted wreck</option></select></div>
+      <div class="legend"><span><i class="key s3"></i>earlier size model</span><span><i class="key line"></i>this work (length from tonnage)</span><span><i class="key dash"></i>upper bound (registered length)</span></div>
       <div id="calib" class="chart"></div>
-      <figcaption>Calibration on held-out losses with a known wreck: for each band of predicted probability, the share of pairs that were right. A well-calibrated model sits on the diagonal; points below it mean over-confidence. Bars show how many pairs fall in each band.</figcaption>
+      <figcaption><span class="fig">Figure 5.</span> <i>Calibration on held-out losses with a known wreck.</i> Each point is one band of predicted probability, placed at the mean prediction in the band; vertical bars are 95&nbsp;% intervals. Points below the diagonal mean over-confidence. The strip below counts the pairs in each band.</figcaption>
     </figure>
-    <figure class="card">
-      <h3>Expert check: where does the true wreck rank?</h3>
+    <figure class="plate">
+      <div class="plate-head"><h3>Where does the expert's wreck rank?</h3></div>
+      <div class="legend"><span><i class="key nt"></i>position only</span><span><i class="key s3"></i>+ earlier size model</span><span><i class="key s1"></i>+ this work</span><span><i class="key hs1"></i>+ upper bound</span></div>
       <div id="ranks" class="chart"></div>
-      <figcaption>For <span data-k="s2.expert_n">…</span> WWI losses that McCartney identified, the expert's wreck is ranked among all detected wrecks in the region. Higher is better.</figcaption>
+      <figcaption><span class="fig">Figure 6.</span> <i>Rank of the expert-identified wreck</i> among all <span data-k="s2.n_pool">…</span> sensor-detected UKHO wrecks, for <span data-k="s2.expert_n">…</span> WWI losses that McCartney identified. The size model used here was refitted without those wrecks.</figcaption>
     </figure>
   </div>
-  <div class="callout" id="q31"></div>
+  <div class="note-box" id="q31"></div>
 </section>
 
 <section id="measure">
-  <h2><span class="num">3</span> Measuring wrecks from open sonar</h2>
-  <p class="lede">Ireland's INFOMAR programme publishes multibeam bathymetry of its whole seabed. We wrote a measurement that finds the wreck in the depth grid, separates it from the seabed and sand waves, and returns its length, width and height — tuned on 9 survey legs and tested on <span data-k="s3.test_legs_n">…</span> wrecks from legs it had never seen. It finds <span data-k="s3.test_detect">…</span> of them; <span data-k="s3.test_w20">…</span> of those are within 20&nbsp;% of the surveyors' length. Good enough to rule a size in or out, not to replace a surveyor.</p>
-  <figure class="card wide">
-    <div class="viewer-head">
-      <h3>A wreck in 3D</h3>
+  <div class="rule-top"></div>
+  <h2><span class="secno">Section III</span>Measuring wrecks from open sonar</h2>
+  <p class="lede">Ireland's INFOMAR programme publishes multibeam bathymetry of its seabed. Our measurement finds the wreck in the depth grid, separates it from the seabed and sand waves, and returns its length, width and height. It was tuned on 9 survey legs and tested on <span data-k="s3.test_n">…</span> wrecks from legs it had not seen: it resolves <span data-k="s3.test_detect">…</span> of them, and <span data-k="s3.test_w20_all">…</span> of all test wrecks (<span data-k="s3.test_w20">…</span> of those resolved) come within 20&nbsp;% of the surveyors' length. That is enough to rule a size in or out, not to replace a surveyor.</p>
+  <figure class="plate">
+    <div class="plate-head">
+      <h3>Seabed plate</h3>
       <select id="wreck-pick" aria-label="Choose a wreck"></select>
-      <label class="tog"><input type="checkbox" id="exag" checked> 3× vertical</label>
+      <span class="seg" role="group" aria-label="View"><button id="v2d" aria-pressed="true">Plan</button><button id="v3d" aria-pressed="false">Oblique 3D</button></span>
+      <label class="tog"><input type="checkbox" id="annot" checked> Measurements</label>
     </div>
     <div class="viewer">
-      <div id="three" class="three" aria-label="3D view of a wreck on the seabed"></div>
+      <div>
+        <div class="plate-stage" id="stage"><canvas id="dtm" aria-label="Plan view of the wreck: hill-shaded relief above the local seabed with 1 m contours"></canvas><div id="three" class="three" hidden></div></div>
+        <div class="readout" id="readout">Hover the plate to read the relief.</div>
+      </div>
       <dl id="wreck-facts" class="facts"></dl>
     </div>
-    <figcaption>INFOMAR multibeam depth grid around a named wreck already published by Geological Survey Ireland. Colour = height above the local seabed. Drag to rotate, scroll to zoom. No coordinates are included.</figcaption>
+    <figcaption><span class="fig">Figure 7.</span> <i>A named wreck in the INFOMAR multibeam grid</i>, already published by Geological Survey Ireland. Relief above the local seabed (the same median background the measurement uses), hill-shaded from the north-west, with 1&nbsp;m contours; the measured length and width are drawn along the wreck's axes. North is up. No coordinates are included.</figcaption>
   </figure>
-  <div class="two">
-    <figure class="card">
-      <h3>Measured length vs surveyors' length</h3>
+  <div class="pair">
+    <figure class="plate">
+      <div class="plate-head"><h3>Measured length against surveyors' length</h3></div>
+      <div class="legend"><span><i class="key s1"></i>tuning legs</span><span><i class="key s2"></i>held-out test legs</span><span>▾ not resolved</span></div>
       <div id="scatter" class="chart"></div>
-      <figcaption>Each dot is one wreck. <span class="sw s1"></span>tuning legs, <span class="sw s2"></span>held-out test legs. Diagonal = perfect agreement; band = ±20&nbsp;%. Log scale.</figcaption>
+      <figcaption><span class="fig">Figure 8.</span> <i>Length from our measurement against the GSI length</i>, log scales. Diagonal: agreement; band: ±20&nbsp;%. Wrecks the measurement did not resolve (no object above the thresholds, or a seabed feature larger than the window) are kept as marks along the bottom.</figcaption>
     </figure>
-    <figure class="card">
-      <h3>Is anything there at all?</h3>
+    <figure class="plate">
+      <div class="plate-head"><h3>Is anything there at all?</h3></div>
       <div id="phantom" class="chart"></div>
-      <figcaption>Share of charted UKHO wreck points where the open multibeam shows an object at least 1&nbsp;m high within 180&nbsp;m, with 95&nbsp;% intervals. Records that never got a sonar length are mostly <b>empty seabed</b> at the charted spot: old fixes, lifted wrecks, or wrecks charted at a reported, not a surveyed, position.</figcaption>
+      <figcaption><span class="fig">Figure 9.</span> <i>Charted UKHO wreck points with a wreck-sized object on the seabed</i> (a resolved object at least 0.6&nbsp;m high within 90&nbsp;m of the charted point). Open squares: raw share. Filled squares: share corrected for the detector's hit rate on known wrecks (the first row, which therefore has no corrected value) and its false-alarm rate on blank seabed 1–2&nbsp;km away (<span data-k="s3.fp_txt">…</span>). Bars: 95&nbsp;% intervals.</figcaption>
     </figure>
   </div>
-  <figure class="card wide">
-    <h3>Where charted wrecks without a sonar length were checked</h3>
+  <figure class="plate">
+    <div class="plate-head"><h3>Where charted points without a sonar length were checked</h3></div>
     <div id="map-phantom" class="map"></div>
-    <figcaption>Per hexagon: charted UKHO wreck points without a sonar length that lie on an open multibeam grid, and how many show an object. Hover for counts.</figcaption>
+    <figcaption><span class="fig">Figure 10.</span> <i>Share of charted points without a UKHO sonar length that show an object</i>, per hexagon (~20&nbsp;km), raw share. Paler hexagons rest on fewer than 8 points. Hover for counts.</figcaption>
   </figure>
 </section>
 
-<section id="method" class="band">
-  <h2>Method, limits and care</h2>
+<section id="method">
+  <div class="rule-top"></div>
+  <h2><span class="secno">Appendix</span>Method, limits and care</h2>
   <div class="cols3">
     <div><h3>Evidence</h3><ul>
-      <li><b>Names and sizes:</b> UKHO wrecks and obstructions, via EMODnet (OGL v3).</li>
-      <li><b>Expert truth:</b> the 273 Irish Sea wrecks surveyed by multibeam and identified in McCartney (2022), and Irish wrecks named the same by GSI and UKHO.</li>
+      <li><b>Names and sizes:</b> UKHO wrecks and obstructions, via EMODnet Human Activities (OGL v3).</li>
+      <li><b>Expert identifications:</b> the 273 Irish Sea wrecks surveyed by multibeam and identified in McCartney (2022); Irish wrecks named the same by GSI and UKHO.</li>
       <li><b>Loss reports:</b> HMSO (1919) <i>British Vessels Lost at Sea</i>, as transcribed by naval-history.net (facts only).</li>
       <li><b>Compass:</b> IGRF-14 declination for the date and place.</li>
-      <li><b>Seabed:</b> INFOMAR multibeam grids, 2–5&nbsp;m (CC BY 4.0).</li>
+      <li><b>Seabed:</b> INFOMAR multibeam grids, 2–5&nbsp;m cells (CC BY 4.0).</li>
     </ul></div>
     <div><h3>What can go wrong</h3><ul>
-      <li>The expert also used wreck size, so the audit measures agreement with an expert size judgement, not an independent truth.</li>
-      <li>Sensitivity and specificity come from deep Irish waters; we report the national estimate only where conditions are comparable.</li>
-      <li>Registered length is the ship's length between perpendiculars; wrecks can be partial, buried or spread.</li>
-      <li>Calibration uses losses whose wreck is already charted, which may be easier than the unfound ones.</li>
-      <li>The multibeam check covers Irish waters only; UK grids need a separate licence step.</li>
+      <li>The expert also used wreck size, so Section I measures agreement with an expert size judgement, not an independent truth.</li>
+      <li>The rule misses most wrong names (low sensitivity), so the corrected share has a wide interval.</li>
+      <li>Sensitivity and specificity come from deep Irish waters; the national estimate is reported only where conditions are comparable.</li>
+      <li>Calibration uses losses whose wreck is already charted, which may be easier to match than the unfound ones.</li>
+      <li>The multibeam checks cover Irish waters only; UK grids need a separate licence step.</li>
     </ul></div>
     <div><h3>Care</h3><ul>
-      <li>Many of these wrecks are war graves; some are protected by law (UK Protection of Military Remains Act 1986, Irish National Monuments Acts).</li>
+      <li>Many of these wrecks are war graves; some are protected by law (UK Protection of Military Remains Act 1986; Irish National Monuments Acts).</li>
       <li>We publish no new position and no candidate position. Possible identifications go to the heritage authorities, not to this page.</li>
       <li>A size-inconsistent name is a reason to look again, not a correction.</li>
     </ul></div>
@@ -153,16 +174,25 @@
 </section>
 
 <section id="data">
-  <h2>Data and code</h2>
-  <p>Code (MIT) and derived tables (CC BY 4.0): <a href="https://github.com/bristleconelab/wreck-id">github.com/bristleconelab/wreck-id</a>. Every number on this page is read from the analysis outputs in <code>data/</code>; nothing is typed by hand.</p>
+  <div class="rule-top"></div>
+  <h2><span class="secno">Data and code</span>Reproduce every number</h2>
+  <p>Code (MIT) and derived tables (CC BY 4.0): <a href="https://github.com/bristleconelab/wreck-id">github.com/bristleconelab/wreck-id</a>. Every number on this page is read from the analysis outputs in <code>data/</code>; none is typed by hand.</p>
   <ul class="downloads">
-    <li><a href="data/summary.json">summary.json</a> — all headline numbers</li>
-    <li><a href="data/audit_ratios.json">audit_ratios.json</a> — length ratios behind the audit</li>
-    <li><a href="data/calibration.json">calibration.json</a> — matching calibration tables</li>
-    <li><a href="data/measure_validation.json">measure_validation.json</a> — multibeam measurement vs GSI</li>
+    <li><a href="data/summary.json">summary.json</a>: all headline numbers</li>
+    <li><a href="data/audit_ratios.json">audit_ratios.json</a>: length ratios of the expert validation set</li>
+    <li><a href="data/calibration.json">calibration.json</a>: matching calibration tables</li>
+    <li><a href="data/measure_validation.json">measure_validation.json</a>: multibeam measurement against GSI</li>
   </ul>
-  <p class="credits">Built on: <a href="https://doi.org/10.5281/zenodo.25127803">wwi-loss-bearings</a> (2026, MIT) · McCartney, I. (2022) <i>Echoes from the Deep</i>, Sidestone Press · UKHO / EMODnet Human Activities (OGL v3) · INFOMAR, Geological Survey Ireland and Marine Institute (CC BY 4.0) · EMODnet Bathymetry · OpenFreeMap © OpenStreetMap · IAGA IGRF-14.</p>
-  <p class="credits">A <a href="https://github.com/bristleconelab">Bristlecone Lab</a> project.</p>
+  <h3>References</h3>
+  <ol class="refs">
+    <li>HMSO (1919). <i>British Vessels Lost at Sea 1914–18.</i> London: His Majesty's Stationery Office.</li>
+    <li>IAGA Working Group V-MOD (2024). <i>International Geomagnetic Reference Field, 14th generation (IGRF-14).</i> <a href="https://www.ncei.noaa.gov/products/international-geomagnetic-reference-field">ncei.noaa.gov</a>.</li>
+    <li>McCartney, I. (2022). <i>Echoes from the Deep: Inventorising Shipwrecks at the National Scale by the Application of Marine Geophysics and the Historical Text.</i> Leiden: Sidestone Press. ISBN 978-94-6426-116-5.</li>
+    <li>Pinho, R. (2026). <i>Magnetic or true? Testing WWI ship-loss bearings against 316 charted wrecks</i> (v1.0.0). Zenodo, <a href="https://doi.org/10.5281/zenodo.25127803">10.5281/zenodo.25127803</a>.</li>
+    <li>Rogan, W. J. and Gladen, B. (1978). Estimating prevalence from the results of a screening test. <i>American Journal of Epidemiology</i> 107, 71–76.</li>
+    
+  </ol>
+  <p class="credits">Data: UKHO / EMODnet Human Activities (OGL v3) · INFOMAR, Geological Survey Ireland and Marine Institute (CC BY 4.0) · EMODnet Bathymetry (CC BY 4.0) · IAGA IGRF-14. A <a href="https://github.com/bristleconelab">Bristlecone Lab</a> project.</p>
 </section>
 </main>
 <div id="tip" class="tip" role="status" aria-live="polite" hidden></div>

@@ -11,10 +11,12 @@ Live: **https://wrecks.bristleconelab.org**
 - **Name audit.** Flags named UKHO wrecks whose surveyed length cannot belong to the named ship, validated on the
   273 Irish Sea wrecks surveyed and identified by McCartney (2022) and on Irish wrecks named alike by GSI and UKHO;
   the flagged share is corrected for the rule's sensitivity and specificity (Rogan–Gladen, bootstrap).
-- **Loss matching.** The open WWI loss-to-wreck model of
-  [wwi-loss-bearings](https://doi.org/10.5281/zenodo.25127803) with an expert-calibrated size term.
+- **Loss matching.** The open WWI loss-to-wreck model of Pinho (2026,
+  [10.5281/zenodo.25127803](https://doi.org/10.5281/zenodo.25127803)) with an expert-calibrated size term, reported
+  both as it can be applied (length from tonnage) and as an upper bound (registered length).
 - **Seabed measurement.** Length, width and height of wrecks from INFOMAR multibeam grids, tuned on 9 survey legs and
-  tested on legs it never saw; and a check of whether anything lies at charted wreck points at all.
+  tested on legs it never saw; and a check of whether anything lies at charted wreck points, calibrated on known
+  wrecks and on blank seabed.
 
 ## Data
 

@@ -1,13 +1,18 @@
 """Stage 3: measure wreck length, width and height from an open multibeam grid around a given point.
 
-Method (per target point):
+Method (per target point), as run with the defaults below (MODE=hyst, BG=median):
   1. Read a window of +-WIN m around the point from the grid (UTM, metres). Depths become elevations (negative down).
-  2. Fit a plane by least squares to valid cells in an annulus RING_IN..RING_OUT m from the point; relief = elev - plane.
-  3. Threshold relief at max(MIN_H, K_MAD * robust spread of the annulus residuals).
-  4. Take the connected component (8-neighbour, after one-cell dilation so fragments of one hull join) that holds the
-     highest relief within SEARCH m of the point.
-  5. Length/width = extent of the component's cell centres along its principal axes, plus one cell;
-     height = max relief in the component.
+  2. Local seabed = median filter of radius BG_R m (computed on a decimated grid, interpolated back);
+     relief = elevation - seabed.
+  3. Core = connected cells (8-neighbour) holding the highest relief within SEARCH m whose relief exceeds
+     max(MIN_H, HIGH_FRAC x peak relief, LOW). Footprint = cells above LOW m within GROW m of the core (hysteresis).
+  4. A footprint that reaches the CLIP circle is a seabed feature larger than the window (sand wave, outcrop), not a
+     measurable wreck: it is reported as status 'edge' with no dimensions.
+  5. Length = extent of the footprint along its principal axis, plus one cell. Width = 10-90 % spread of the CORE
+     across that axis divided by 0.8 (the spread of a uniform bar), plus one cell: the footprint's full width
+     includes scour and debris and overstates the beam two- to three-fold (checked on dev legs only).
+     Height = maximum relief in the footprint.
+  Status: 'detected', 'none' (no core above the thresholds) or 'edge'.
 The grid's own resolution limits the result: a 5 m grid cannot resolve a 10 m boat.
 
 Usage:
@@ -39,7 +44,8 @@ CLIP = float(os.environ.get("CLIP", 130.0))        # ignore relief farther than 
 MODE = os.environ.get("MODE", "hyst")              # 'frac' (single threshold) or 'hyst' (core + limited growth)
 LOW = float(os.environ.get("LOW", 0.3))            # hysteresis low threshold (m)
 HIGH_FRAC = float(os.environ.get("HIGH_FRAC", 0.3))  # core threshold as fraction of peak relief
-GROW = float(os.environ.get("GROW", 30.0))         # max growth distance from the core (m)               # 'median' or 'plane'
+GROW = float(os.environ.get("GROW", 30.0))         # max growth distance from the core (m)
+EDGE_REJECT = os.environ.get("EDGE_REJECT", "1") == "1"  # footprint reaching the CLIP circle -> status 'edge'
 
 
 _BG_CACHE = {}
@@ -92,7 +98,8 @@ def measure_window(z, transform, x0, y0, key=None):
         labc, _ = ndimage.label(core, structure=np.ones((3, 3)))
         nearc = core & (r <= SEARCH)
         if not nearc.any():
-            return dict(res=res, thr=float(core_thr), length=0.0, width=0.0, height=float(peak_h), ncell=0)
+            return dict(res=res, thr=float(core_thr), length=0.0, width=0.0, height=max(float(peak_h), 0.0), ncell=0,
+                        status="none")
         pk = np.unravel_index(np.argmax(np.where(nearc, rel, -np.inf)), rel.shape)
         core = labc == labc[pk]
         dist = ndimage.distance_transform_edt(~core) * res
@@ -101,24 +108,38 @@ def measure_window(z, transform, x0, y0, key=None):
         thr = max(MIN_H, FRAC * peak_h) if np.isfinite(peak_h) else MIN_H
         mask = (relf > thr) & (r <= CLIP)
     if not mask.any():
-        return dict(res=res, thr=thr, length=0.0, width=0.0, height=float(np.nanmax(rel[r <= SEARCH])), ncell=0)
+        return dict(res=res, thr=thr, length=0.0, width=0.0, height=max(float(np.nanmax(rel[r <= SEARCH])), 0.0), ncell=0,
+                    status="none")
     grow = ndimage.binary_dilation(mask, structure=np.ones((3, 3))) if DILATE else mask
     lab, n = ndimage.label(grow, structure=np.ones((3, 3)))
     near = (r <= SEARCH) & mask
     if not near.any():
-        return dict(res=res, thr=thr, length=0.0, width=0.0, height=float(np.nanmax(rel[r <= SEARCH])), ncell=0)
+        return dict(res=res, thr=thr, length=0.0, width=0.0, height=max(float(np.nanmax(rel[r <= SEARCH])), 0.0), ncell=0,
+                    status="none")
     peak = np.unravel_index(np.argmax(np.where(near, rel, -np.inf)), rel.shape)
     comp = (lab == lab[peak]) & mask
+    if EDGE_REJECT and (comp & (r >= CLIP - 1.5 * res)).any():
+        return dict(res=res, thr=float(thr), length=0.0, width=0.0, height=float(np.nanmax(rel[comp])),
+                    ncell=int(comp.sum()), status="edge")
     px, py = xs[comp], ys[comp]
-    if len(px) < 2:
+    axis = None
+    if len(px) < 3:
         L = W = res
     else:
-        c = np.c_[px - px.mean(), py - py.mean()]
+        cx, cy = px.mean(), py.mean()
+        c = np.c_[px - cx, py - cy]
         evals, evecs = np.linalg.eigh(np.cov(c.T))
-        major, minor = c @ evecs[:, 1], c @ evecs[:, 0]
+        major = c @ evecs[:, 1]
         L = float(major.max() - major.min() + res)
-        W = float(minor.max() - minor.min() + res)
-    return dict(res=res, thr=float(thr), length=L, width=W, height=float(np.nanmax(rel[comp])), ncell=int(comp.sum()))
+        core_c = np.c_[xs[core & comp] - cx, ys[core & comp] - cy] if MODE == "hyst" else c
+        minor = core_c @ evecs[:, 0]
+        lo, hi = np.percentile(minor, [10, 90]) if len(minor) >= 3 else (0.0, 0.0)
+        W = float(min((hi - lo) / 0.8 + res, L))
+        axis = dict(cx=float(cx), cy=float(cy), ux=float(evecs[0, 1]), uy=float(evecs[1, 1]),
+                    vx=float(evecs[0, 0]), vy=float(evecs[1, 0]),
+                    major_lo=float(major.min()), major_hi=float(major.max()), minor_lo=float(lo / 0.8), minor_hi=float(hi / 0.8))
+    return dict(res=res, thr=float(thr), length=L, width=W, height=float(np.nanmax(rel[comp])), ncell=int(comp.sum()),
+                status="detected", axis=axis)
 
 
 CACHE = os.environ.get("CACHE")  # if set: only store the windows as <id>.npz for fast re-measurement
@@ -135,6 +156,7 @@ def eval_cache(targets, cache):
         z = d["z"].astype("float64")
         m = measure_window(z, Affine(*d["t"]), float(d["x"]), float(d["y"]))
         if m:
+            m.pop("axis", None)
             out[tg["id"]] = dict(tg, grid=str(d["grid"]), **m)
     return out
 
@@ -185,6 +207,7 @@ def run(targets, zip_dir, work, out_csv):
                         m = measure_window(z, wt, x, y)
                         if m is None:
                             continue
+                        m.pop("axis", None)
                         prev = done.get(tg["id"])
                         if prev is None or m["res"] < prev["res"]:   # keep the finest grid covering the point
                             done[tg["id"]] = dict(tg, grid=os.path.basename(t), **m)

@@ -5,28 +5,123 @@ maplibregl.setWorkerUrl(workerUrl);
 
 const BATHY = 'https://tiles.emodnet-bathymetry.eu/2020/baselayer/web_mercator/{z}/{x}/{y}.png';
 const ATTR = 'Bathymetry © <a href="https://emodnet.ec.europa.eu/en/bathymetry">EMODnet Bathymetry Consortium</a> (CC BY 4.0) · wrecks: UKHO via EMODnet Human Activities (OGL v3) · seabed checks: INFOMAR (CC BY 4.0)';
-// sequential ramps (one hue, light -> dark), dataviz reference blue; orange for the second map
-const BLUE = ['#cce3fd', '#9dc8f7', '#6aabf1', '#338ced', '#2370cd', '#1757ac', '#0e3d7e'];
-const ORANGE = ['#fde3d3', '#fbc4a2', '#f7a06f', '#f47230', '#d95a1a', '#b34510', '#82300a'];
+// sequential one-hue ramps, light -> dark
+const PRUSSIAN = ['#e3ecf4', '#b9cfe2', '#8eb1cf', '#5f8fb8', '#3b6f9e', '#245e93', '#173f66'];
+const OCHRE = ['#f6ecd6', '#ecd5a3', '#e0bb6e', '#d29a2a', '#b07d1a', '#8a6114', '#5f430e'];
+const LOW_N = 8;
 
-function legend(host: HTMLElement, title: string, ramp: string[], lo: string, hi: string) {
+const PLACES: [string, number, number, boolean][] = [
+  ['Ireland', -8.1, 53.2, true], ['Great Britain', -1.6, 52.7, true], ['Wales', -3.75, 52.25, true], ['Scotland', -4.3, 57.2, true],
+  ['Irish Sea', -5.05, 53.75, false], ['Celtic Sea', -7.6, 50.9, false], ["St George's Channel", -5.75, 52.05, false],
+  ['English Channel', -2.4, 50.15, false], ['North Sea', 2.2, 56.2, false], ['Atlantic Ocean', -11.3, 54.6, false],
+  ['North Channel', -5.75, 55.35, false], ['Isle of Man', -4.52, 54.22, true],
+];
+
+type Line = { type: 'Feature'; properties: Record<string, never>; geometry: { type: 'LineString'; coordinates: number[][] } };
+function graticule(): { type: 'FeatureCollection'; features: Line[] } {
+  const feats: Line[] = [];
+  for (let lon = -16; lon <= 6; lon += 2) feats.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[lon, 46], [lon, 63]] } });
+  for (let lat = 46; lat <= 62; lat += 2) feats.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[-17, lat], [7, lat]] } });
+  return { type: 'FeatureCollection', features: feats };
+}
+
+const fmtLon = (v: number) => (v === 0 ? '0°' : `${Math.abs(v)}°${v < 0 ? 'W' : 'E'}`);
+
+/** Degree labels where the graticule meets the bottom and left edges (map is north-up and cannot rotate). */
+function edgeLabels(map: maplibregl.Map, el: HTMLElement) {
+  const layer = document.createElement('div');
+  el.append(layer);
+  const draw = () => {
+    layer.replaceChildren();
+    const W = el.clientWidth, H = el.clientHeight, c = map.getCenter();
+    for (let lon = -16; lon <= 6; lon += 2) {
+      const p = map.project([lon, c.lat]);
+      if (p.x < 30 || p.x > W - 30) continue;
+      const d = document.createElement('span');
+      d.className = 'graticule-lab'; d.textContent = fmtLon(lon);
+      d.style.left = `${p.x}px`; d.style.top = '4px'; d.style.transform = 'translateX(-50%)';
+      layer.append(d);
+    }
+    for (let lat = 46; lat <= 62; lat += 2) {
+      const p = map.project([c.lng, lat]);
+      if (p.y < 20 || p.y > H - 40) continue;
+      const d = document.createElement('span');
+      d.className = 'graticule-lab'; d.textContent = `${lat}°N`;
+      d.style.left = '4px'; d.style.top = `${p.y}px`; d.style.transform = 'translateY(-50%)';
+      layer.append(d);
+    }
+  };
+  map.on('move', draw);
+  map.on('load', draw);
+  new ResizeObserver(draw).observe(el);
+}
+
+function rose(el: HTMLElement) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '-40 -40 80 80');
+  svg.setAttribute('class', 'rose');
+  svg.setAttribute('aria-hidden', 'true');
+  let inner = '<circle r="30" fill="var(--surface-1)" stroke="var(--rule-strong)" stroke-width="0.8"/><circle r="25" fill="none" stroke="var(--rule-strong)" stroke-width="0.4"/>';
+  for (let d = 0; d < 360; d += 10) {
+    const a = (d * Math.PI) / 180, l = d % 90 === 0 ? 6 : 3;
+    inner += `<line x1="${(30 - l) * Math.sin(a)}" y1="${-(30 - l) * Math.cos(a)}" x2="${30 * Math.sin(a)}" y2="${-30 * Math.cos(a)}" stroke="var(--ink)" stroke-width="${d % 90 ? 0.5 : 0.9}"/>`;
+  }
+  inner += '<path d="M0,-24 L4,0 L0,4 L-4,0 Z" fill="var(--ink)"/><path d="M0,24 L4,0 L-4,0 Z" fill="none" stroke="var(--ink)" stroke-width="0.8"/>'
+    + '<path d="M-24,0 L0,3 L0,-3 Z M24,0 L0,3 L0,-3 Z" fill="var(--ink-2)"/><text x="0" y="-32" text-anchor="middle" style="font:600 9px var(--serif);fill:var(--ink)">N</text>';
+  svg.innerHTML = inner;
+  el.append(svg);
+}
+
+function cartouche(host: HTMLElement, title: string, ramp: string[], lo: string, hi: string, sub: string) {
   const el = document.createElement('div');
-  el.className = 'maplegend';
-  el.innerHTML = `<div>${title}</div><div class="ramp" style="background:linear-gradient(90deg,${ramp.join(',')})"></div><div class="ends"><span>${lo}</span><span>${hi}</span></div>`;
+  el.className = 'cartouche';
+  el.innerHTML = `<div class="t">${title}</div><div class="ramp" style="background:linear-gradient(90deg,${ramp.join(',')})"></div>`
+    + `<div class="ends"><span>${lo}</span><span>${hi}</span></div><div class="sub">${sub}</div>`;
   host.append(el);
 }
 
+function dark() {
+  const t = document.documentElement.dataset.theme;
+  return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
 function base(container: HTMLElement, center: [number, number], zoom: number) {
-  return new maplibregl.Map({
-    container, center, zoom, minZoom: 3.5, maxZoom: 9, attributionControl: { compact: true, customAttribution: ATTR },
+  const map = new maplibregl.Map({
+    container, center, zoom, minZoom: 3.8, maxZoom: 9, attributionControl: { compact: true, customAttribution: ATTR },
+    dragRotate: false, pitchWithRotate: false, cooperativeGestures: true,
     style: {
       version: 8,
-      sources: { bathy: { type: 'raster', tiles: [BATHY], tileSize: 256, maxzoom: 9 } },
-      layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#0f1418' } },
-        { id: 'bathy', type: 'raster', source: 'bathy', paint: { 'raster-saturation': -0.85, 'raster-opacity': 0.75, 'raster-brightness-max': 0.8 } }],
+      sources: { bathy: { type: 'raster', tiles: [BATHY], tileSize: 256, maxzoom: 9 }, grat: { type: 'geojson', data: graticule() } },
+      layers: [
+        { id: 'bg', type: 'background', paint: { 'background-color': '#e9e4d6' } },
+        { id: 'bathy', type: 'raster', source: 'bathy', paint: { 'raster-saturation': -0.35, 'raster-contrast': -0.1, 'raster-brightness-min': 0.12 } },
+        { id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#3d4a55', 'line-width': 0.5, 'line-opacity': 0.45 } },
+      ],
     },
-    cooperativeGestures: true,
   });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+  map.addControl(new maplibregl.ScaleControl({ unit: 'nautical', maxWidth: 120 }), 'bottom-right');
+  const paint = () => {
+    if (!map.isStyleLoaded()) return;
+    const d = dark();
+    map.setPaintProperty('bathy', 'raster-brightness-max', d ? 0.62 : 1);
+    map.setPaintProperty('bathy', 'raster-saturation', d ? -0.55 : -0.35);
+    map.setPaintProperty('grat', 'line-color', d ? '#c9d3da' : '#3d4a55');
+    map.setPaintProperty('bg', 'background-color', d ? '#1b2934' : '#e9e4d6');
+  };
+  map.on('load', paint);
+  addEventListener('themechange', paint);
+  for (const [name, lon, lat, land] of PLACES) {
+    const d = document.createElement('div');
+    d.className = `place${land ? ' land' : ''}`;
+    d.textContent = name;
+    new maplibregl.Marker({ element: d }).setLngLat([lon, lat]).addTo(map);
+  }
+  edgeLabels(map, container);
+  rose(container);
+  return map;
 }
 
 function tipOn(map: maplibregl.Map, layer: string, html: (p: Record<string, number>) => string) {
@@ -40,32 +135,30 @@ function tipOn(map: maplibregl.Map, layer: string, html: (p: Record<string, numb
   map.on('mouseleave', layer, () => popup.remove());
 }
 
+function hexLayers(map: maplibregl.Map, url: string, ramp: string[], stops: number[]) {
+  map.addSource('hex', { type: 'geojson', data: url });
+  const colour: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['get', 'share'], ...stops.flatMap((v, i) => [v, ramp[i]])] as maplibregl.ExpressionSpecification;
+  map.addLayer({ id: 'hex', type: 'fill', source: 'hex', paint: {
+    'fill-color': colour, 'fill-opacity': ['case', ['<', ['get', 'n'], LOW_N], 0.45, 0.88] } });
+  map.addLayer({ id: 'hex-line', type: 'line', source: 'hex', paint: { 'line-color': '#1a2026', 'line-width': ['case', ['<', ['get', 'n'], LOW_N], 0.4, 0.9], 'line-opacity': 0.7 } });
+}
+
 export function auditMap(el: HTMLElement, url: string) {
-  const map = base(el, [-4.5, 54.5], 4.6);
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+  const map = base(el, [-4.6, 54.6], 4.7);
   map.on('load', () => {
-    map.addSource('hex', { type: 'geojson', data: url });
-    map.addLayer({ id: 'hex', type: 'fill', source: 'hex', paint: {
-      'fill-color': ['interpolate', ['linear'], ['get', 'share'], 0, BLUE[0], 0.1, BLUE[1], 0.2, BLUE[2], 0.3, BLUE[3], 0.4, BLUE[4], 0.6, BLUE[5], 0.8, BLUE[6]],
-      'fill-opacity': 0.85 } });
-    map.addLayer({ id: 'hex-line', type: 'line', source: 'hex', paint: { 'line-color': '#0f1418', 'line-width': 0.8 } });
-    tipOn(map, 'hex', (p) => `<b>${p.flagged} of ${p.n}</b> checkable named wrecks flagged (${Math.round(p.share * 100)} %)<br>${p.possibly} carry “(POSSIBLY)”`);
+    hexLayers(map, url, PRUSSIAN, [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.45]);
+    tipOn(map, 'hex', (p) => `<b>${p.flagged} of ${p.n}</b> comparable named wrecks flagged (${Math.round(p.share * 100)} %)<br>${p.possibly} carry “(POSSIBLY)”${p.n < LOW_N ? '<br><i>few records: read with care</i>' : ''}`);
   });
-  legend(el, 'share of named wrecks flagged', BLUE, '0 %', '≥ 80 %');
+  cartouche(el, 'Size-inconsistent names', PRUSSIAN, '0 %', '≥ 45 %', 'raw flagged share per hexagon; pale = fewer than 8 records');
   return map;
 }
 
 export function phantomMap(el: HTMLElement, url: string) {
-  const map = base(el, [-7.8, 53.2], 5.4);
-  map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+  const map = base(el, [-7.9, 53.3], 5.4);
   map.on('load', () => {
-    map.addSource('hex', { type: 'geojson', data: url });
-    map.addLayer({ id: 'hex', type: 'fill', source: 'hex', paint: {
-      'fill-color': ['interpolate', ['linear'], ['-', 1, ['/', ['get', 'present'], ['get', 'n']]], 0, ORANGE[0], 0.25, ORANGE[2], 0.5, ORANGE[3], 0.75, ORANGE[5], 1, ORANGE[6]],
-      'fill-opacity': 0.85 } });
-    map.addLayer({ id: 'hex-line', type: 'line', source: 'hex', paint: { 'line-color': '#0f1418', 'line-width': 0.8 } });
-    tipOn(map, 'hex', (p) => `<b>${p.n}</b> charted points without a sonar length<br>${p.present} show an object, ${p.n - p.present} empty seabed`);
+    hexLayers(map, url, OCHRE, [0, 0.15, 0.3, 0.45, 0.6, 0.8, 1]);
+    tipOn(map, 'hex', (p) => `<b>${p.n}</b> charted points without a sonar length<br>${p.present} show an object, ${p.n - p.present} do not${p.n < LOW_N ? '<br><i>few points: read with care</i>' : ''}`);
   });
-  legend(el, 'share of points with empty seabed', ORANGE, '0 %', '100 %');
+  cartouche(el, 'Object on the seabed', OCHRE, '0 %', '100 %', 'raw share of points with an object; pale = fewer than 8 points');
   return map;
 }

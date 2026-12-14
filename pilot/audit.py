@@ -13,7 +13,9 @@ dimension judgement, not an independent ground truth.
 
 Second, independent specificity set (Irish waters, mostly outside McCartney's area): GSI/INFOMAR wrecks whose GSI name
 and UKHO name agree, neither carrying a qualifier or a section word; their length is the GSI multibeam length.
-Specificity is pooled over both negative sets; Rogan-Gladen is also reported with each set's Sp alone.
+Specificity is pooled over both negative sets; Rogan-Gladen is also reported with each set's Sp alone and with Se/Sp
+measured only on comparable (>=21 m, not broken) validation wrecks. GSI negatives already in the McCartney set are
+dropped, and their wreck length is the UKHO sonar length where UKHO has one (same instrument as the audit).
 
 Usage: audit.py <ukho_wwshipwrecks_all.json> <mccartney_app1.csv> <mccartney_app2.csv> <out_dir> <upstream_src> [gsi.shp]
 Writes: audit_summary.json, audit_flags.csv (wreck_id, name, lengths, ratio, flags; NO positions).
@@ -103,6 +105,8 @@ exp_u = [e for e in expert if e["L"] and e["S"] and e["L"] >= 20 and not SECTION
 
 # ---------- second negative set: GSI name == UKHO name, both plain (Irish waters)
 gsi_neg = []
+expert_ids = {e["wreck_id"] for e in expert}
+seen_gsi = set()
 if GSI:
     import shapefile  # pyshp
     strip_pre = re.compile(r"^(SS|HMS|MV|SV|RMS|HMT|MFV|FV|PS|HMY|USS|ST|SY|HMD|RFA)\s+")
@@ -124,7 +128,13 @@ if GSI:
             continue
         if not name_match(nname(strip_pre.sub("", vn.upper())), nname(strip_pre.sub("", u["base"].upper()))):
             continue
-        gsi_neg.append(dict(rL=math.log(float(x["wrecklen_m"]) / u["L"]), wrong=0, depth=x["h2odepth_m"]))
+        if u["wreck_id"] in expert_ids or u["wreck_id"] in seen_gsi:   # no double counting with the McCartney set
+            continue
+        seen_gsi.add(u["wreck_id"])
+        # same instrument as the national audit: UKHO sonar length (in Irish waters UKHO took it from GSI MBES)
+        wl = u["S"] or float(x["wrecklen_m"])
+        gsi_neg.append(dict(wreck_id=u["wreck_id"], rL=math.log(wl / u["L"]), wrong=0, depth=u["depth"],
+                            comparable=u["comparable"], src="ukho_sonar" if u["S"] else "gsi_mbes"))
 for e in exp_u:
     e["rL"] = math.log(e["S"] / e["L"])
 
@@ -174,11 +184,19 @@ strata = {
     "sunk_other_or_unknown": lambda r: not (r["year"].isdigit() and (1914 <= int(r["year"]) <= 1918 or 1939 <= int(r["year"]) <= 1945)),
 }
 summary["n_gsi_negatives"] = len(gsi_neg)
+summary["n_gsi_negatives_comparable"] = sum(e["comparable"] for e in gsi_neg)
+summary["n_gsi_negatives_ukho_sonar"] = sum(e["src"] == "ukho_sonar" for e in gsi_neg)
+summary["n_expert_usable_comparable_wrong"] = sum(e["wrong"] for e in exp_u if e["comparable"])
+summary["n_checkable_ge20_named_share"] = len(usable) / len(named)
 for rule in RULES:
     se, sp_mc = se_sp(exp_u, rule)
     neg_all = [e for e in exp_u if not e["wrong"]] + gsi_neg
     sp = sp_only(neg_all, rule)
-    out = dict(se=se, sp=sp, sp_mccartney=sp_mc, sp_gsi=sp_only(gsi_neg, rule), strata={})
+    se_c, sp_mc_c = se_sp([e for e in exp_u if e["comparable"]], rule)
+    sp_c = sp_only([e for e in neg_all if e["comparable"]], rule)
+    out = dict(thresholds=dict(long=RULES[rule][0], short=RULES[rule][1]), se=se, sp=sp, sp_mccartney=sp_mc, sp_gsi=sp_only(gsi_neg, rule),
+               se_comparable=se_c, sp_comparable=sp_c, sp_mccartney_comparable=sp_mc_c,
+               sp_gsi_comparable=sp_only([e for e in gsi_neg if e["comparable"]], rule), strata={})
     pos = [e for e in exp_u if e["wrong"]]
     boots_ss = []
     for _ in range(B):
@@ -201,6 +219,7 @@ for rule in RULES:
         out["strata"][sname] = dict(n=len(rows), flagged=int(fl.sum()), flagged_share=f, misnamed_share_est=est,
                                     est_with_sp_mccartney=rogan_gladen(f, se, sp_mc),
                                     est_with_sp_gsi=rogan_gladen(f, se, out["sp_gsi"]),
+                                    est_with_comparable_se_sp=rogan_gladen(f, se_c, sp_c),
                                     misnamed_ci=[float(np.nanpercentile(bs, 2.5)), float(np.nanpercentile(bs, 97.5))],
                                     misnamed_n_est=(est * len(rows)) if est == est else None)
     summary["rules"][rule] = out
@@ -214,9 +233,12 @@ with open(OUT + "/audit_flags.csv", "w", newline="") as fh:
                    + [int(flag(r["rL"], k)) for k in RULES])
 with open(OUT + "/audit_expert_labels.csv", "w", newline="") as fh:
     w = csv.writer(fh)
-    w.writerow(["wreck_id", "ukho_name_now", "expert_truth", "wrong", "expert_reason", "registered_len_m", "sonar_len_m"])
+    w.writerow(["wreck_id", "ukho_name_now", "expert_truth", "wrong", "expert_reason", "registered_len_m", "sonar_len_m",
+                "usable", "comparable"])
+    usable_ids = {e["wreck_id"] for e in exp_u}
     for e in expert:
-        w.writerow([e["wreck_id"], e["name"], e["truth"], e["wrong"], e["expert_reason"], e["L"], e["S"]])
+        w.writerow([e["wreck_id"], e["name"], e["truth"], e["wrong"], e["expert_reason"], e["L"], e["S"],
+                    int(e["wreck_id"] in usable_ids), int(e["comparable"])])
 
 print(json.dumps({k: v for k, v in summary.items() if k != "rules"}, indent=1))
 for rule, o in summary["rules"].items():
