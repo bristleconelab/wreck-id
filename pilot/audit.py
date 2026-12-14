@@ -11,7 +11,11 @@ whole region (Rogan-Gladen estimator), with a joint bootstrap over both sets for
 Caveat written into the output: the expert used wreck dimensions himself, so Se/Sp measure agreement with an expert
 dimension judgement, not an independent ground truth.
 
-Usage: audit.py <ukho_wwshipwrecks_all.json> <mccartney_app1.csv> <mccartney_app2.csv> <out_dir> <upstream_src>
+Second, independent specificity set (Irish waters, mostly outside McCartney's area): GSI/INFOMAR wrecks whose GSI name
+and UKHO name agree, neither carrying a qualifier or a section word; their length is the GSI multibeam length.
+Specificity is pooled over both negative sets; Rogan-Gladen is also reported with each set's Sp alone.
+
+Usage: audit.py <ukho_wwshipwrecks_all.json> <mccartney_app1.csv> <mccartney_app2.csv> <out_dir> <upstream_src> [gsi.shp]
 Writes: audit_summary.json, audit_flags.csv (wreck_id, name, lengths, ratio, flags; NO positions).
 """
 import csv
@@ -23,17 +27,20 @@ import sys
 import numpy as np
 
 UKHO, APP1, APP2, OUT, UPSRC = sys.argv[1:6]
+GSI = sys.argv[6] if len(sys.argv) > 6 else None
 sys.path.insert(0, UPSRC)
 from link import nname, name_match  # noqa: E402  (rpinho/wwi-loss-bearings-2026, MIT)
 
 REGION = (48.0, 62.0, -12.0, 3.0)
 QUAL = re.compile(r"\s*\((POSSIBLY|PROBABLY)\)\s*$", re.I)
 BROKEN = re.compile(r"BROKEN UP|WELL BROKEN|DISPERSED|SCATTERED|BURIED|COLLAPSED|FLATTENED|DEBRIS FIELD|BADLY BROKEN|IN (?:TWO|THREE|SEVERAL) (?:PARTS|PIECES|SECTIONS)")
+SECTION = re.compile(r"PART\b|PART OF|SECTION|STERN|\bBOW\b|\bFWD\b|\bAFT\b|FORE ?PART|AFTER ?PART", re.I)
 MIN_DEPTH = 21.0  # McCartney surveyed wrecks deeper than 21 m
 RULES = {  # name -> (too_long_threshold, too_short_threshold) on ln(sonar/registered)
     "sym15": (0.15, 0.15),
     "sym30": (0.30, 0.30),
     "long15": (0.15, None),     # wreck longer than the ship by >16 %: physically hard to explain
+    "long30": (0.30, None),     # wreck longer than the ship by >35 %
     "long30_short50": (0.30, 0.50),
 }
 RNG = np.random.default_rng(20261214)
@@ -63,7 +70,7 @@ for f in json.load(open(UKHO))["features"]:
     p = f["properties"]
     nm = p.get("name") or "n/a"
     recs[str(p["wreck_id"])] = dict(
-        wreck_id=str(p["wreck_id"]), name=nm, base=QUAL.sub("", nm),
+        wreck_id=str(p["wreck_id"]), name=nm, base=QUAL.sub("", nm), lat=lat, lon=lon,
         qual=(QUAL.search(nm).group(1).upper() if QUAL.search(nm) else ("NONE" if nm != "n/a" else "")),
         L=num(p.get("length")), S=num(p.get("sonar_leng")), W=num(p.get("width")), SW=num(p.get("sonar_widt")),
         year=(p.get("date_sunk") or "")[:4], inreg=REGION[0] <= lat <= REGION[1] and REGION[2] <= lon <= REGION[3],
@@ -73,7 +80,7 @@ for f in json.load(open(UKHO))["features"]:
     r = recs[str(p["wreck_id"])]
     r["comparable"] = bool(r["depth"] and r["depth"] >= MIN_DEPTH and not r["broken"])
 named = [r for r in recs.values() if r["inreg"] and r["name"] != "n/a"]
-usable = [r for r in named if r["L"] and r["S"] and r["L"] >= 20]
+usable = [r for r in named if r["L"] and r["S"] and r["L"] >= 20 and not SECTION.search(r["name"])]
 for r in usable:
     r["rL"] = math.log(r["S"] / r["L"])
 
@@ -92,7 +99,32 @@ for a in csv.DictReader(open(APP1)):
         truth = ""
     wrong = not (truth and name_match(nname(rec["base"]), nname(QUAL.sub("", truth))))
     expert.append(dict(rec, truth=truth, wrong=int(wrong), expert_reason=a["reason"]))
-exp_u = [e for e in expert if e["L"] and e["S"] and e["L"] >= 20]
+exp_u = [e for e in expert if e["L"] and e["S"] and e["L"] >= 20 and not SECTION.search(e["name"])]
+
+# ---------- second negative set: GSI name == UKHO name, both plain (Irish waters)
+gsi_neg = []
+if GSI:
+    import shapefile  # pyshp
+    strip_pre = re.compile(r"^(SS|HMS|MV|SV|RMS|HMT|MFV|FV|PS|HMY|USS|ST|SY|HMD|RFA)\s+")
+    rd = shapefile.Reader(GSI)
+    gsi = [dict(zip([f[0] for f in rd.fields[1:]], rec)) for rec in rd.records()]
+    ids = list(recs)
+    lat_arr = np.array([recs[i]["lat"] for i in ids]); lon_arr = np.array([recs[i]["lon"] for i in ids])
+    for x in gsi:
+        vn = (x["vesselname"] or "").strip()
+        if not vn or "UNKNOWN" in vn.upper() or not x["wrecklen_m"] or QUAL.search(vn) or SECTION.search(vn) \
+                or "POSSIBL" in vn.upper() or "PROBABL" in vn.upper():
+            continue
+        d = np.hypot((lat_arr - x["latitude"]) * 111.2, (lon_arr - x["longitude"]) * 111.2 * math.cos(math.radians(x["latitude"])))
+        j = int(np.argmin(d))
+        if d[j] > 0.15:
+            continue
+        u = recs[ids[j]]
+        if u["name"] == "n/a" or u["qual"] != "NONE" or SECTION.search(u["name"]) or not u["L"] or u["L"] < 20:
+            continue
+        if not name_match(nname(strip_pre.sub("", vn.upper())), nname(strip_pre.sub("", u["base"].upper()))):
+            continue
+        gsi_neg.append(dict(rL=math.log(float(x["wrecklen_m"]) / u["L"]), wrong=0, depth=x["h2odepth_m"]))
 for e in exp_u:
     e["rL"] = math.log(e["S"] / e["L"])
 
@@ -103,6 +135,10 @@ def se_sp(rows, rule):
     se = sum(flag(e["rL"], rule) for e in pos) / len(pos) if pos else float("nan")
     sp = sum(not flag(e["rL"], rule) for e in neg) / len(neg) if neg else float("nan")
     return se, sp
+
+
+def sp_only(rows, rule):
+    return sum(not flag(e["rL"], rule) for e in rows) / len(rows) if rows else float("nan")
 
 
 def rogan_gladen(f, se, sp):
@@ -137,13 +173,18 @@ strata = {
     "sunk_1939_1945": lambda r: r["year"].isdigit() and 1939 <= int(r["year"]) <= 1945,
     "sunk_other_or_unknown": lambda r: not (r["year"].isdigit() and (1914 <= int(r["year"]) <= 1918 or 1939 <= int(r["year"]) <= 1945)),
 }
+summary["n_gsi_negatives"] = len(gsi_neg)
 for rule in RULES:
-    se, sp = se_sp(exp_u, rule)
-    out = dict(se=se, sp=sp, strata={})
+    se, sp_mc = se_sp(exp_u, rule)
+    neg_all = [e for e in exp_u if not e["wrong"]] + gsi_neg
+    sp = sp_only(neg_all, rule)
+    out = dict(se=se, sp=sp, sp_mccartney=sp_mc, sp_gsi=sp_only(gsi_neg, rule), strata={})
+    pos = [e for e in exp_u if e["wrong"]]
     boots_ss = []
     for _ in range(B):
-        s = [exp_u[i] for i in RNG.integers(0, len(exp_u), len(exp_u))]
-        boots_ss.append(se_sp(s, rule))
+        pb = [pos[i] for i in RNG.integers(0, len(pos), len(pos))]
+        nb = [neg_all[i] for i in RNG.integers(0, len(neg_all), len(neg_all))]
+        boots_ss.append((sum(flag(e["rL"], rule) for e in pb) / len(pb), sp_only(nb, rule)))
     out["se_ci"] = [float(np.nanpercentile([b[0] for b in boots_ss], q)) for q in (2.5, 97.5)]
     out["sp_ci"] = [float(np.nanpercentile([b[1] for b in boots_ss], q)) for q in (2.5, 97.5)]
     for sname, sel in strata.items():
@@ -158,6 +199,8 @@ for rule in RULES:
             fb = float(fl[RNG.integers(0, len(fl), len(fl))].mean())
             bs.append(rogan_gladen(fb, *boots_ss[b]))
         out["strata"][sname] = dict(n=len(rows), flagged=int(fl.sum()), flagged_share=f, misnamed_share_est=est,
+                                    est_with_sp_mccartney=rogan_gladen(f, se, sp_mc),
+                                    est_with_sp_gsi=rogan_gladen(f, se, out["sp_gsi"]),
                                     misnamed_ci=[float(np.nanpercentile(bs, 2.5)), float(np.nanpercentile(bs, 97.5))],
                                     misnamed_n_est=(est * len(rows)) if est == est else None)
     summary["rules"][rule] = out
@@ -178,6 +221,6 @@ with open(OUT + "/audit_expert_labels.csv", "w", newline="") as fh:
 print(json.dumps({k: v for k, v in summary.items() if k != "rules"}, indent=1))
 for rule, o in summary["rules"].items():
     a = o["strata"].get("all", {})
-    print(f"{rule:15s} Se {o['se']:.2f} [{o['se_ci'][0]:.2f},{o['se_ci'][1]:.2f}]  Sp {o['sp']:.2f} "
+    print(f"{rule:15s} Se {o['se']:.2f} [{o['se_ci'][0]:.2f},{o['se_ci'][1]:.2f}]  Sp {o['sp']:.2f} (McC {o['sp_mccartney']:.2f}, GSI {o['sp_gsi']:.2f}) "
           f"[{o['sp_ci'][0]:.2f},{o['sp_ci'][1]:.2f}]  flagged {a.get('flagged')}/{a.get('n')}  "
           f"misnamed est {a.get('misnamed_share_est', float('nan')):.3f} {a.get('misnamed_ci')}")
